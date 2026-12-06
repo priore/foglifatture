@@ -52,6 +52,64 @@ test('proponiAbbinamenti ordina i candidati ambigui per vicinanza al residuo', a
   assert.deepEqual(proposta.candidati.map((c) => c.numero), ['1', '2', '3']);
 });
 
+const aperta = (numero, nettoAPagare) => ({ anno: 2026, mese: Number(numero), clienteId: `c${numero}`, numero, nettoAPagare, pagamenti: [] });
+const mov = (data, importo) => ({ data, importo, descrizione: 'bonifico' });
+
+test('proponiAbbinamenti: importo diverso dal residuo non preseleziona, anche con una sola fattura capiente', async () => {
+  reset([aperta('1', 600)]);
+  const [proposta] = await proponiAbbinamenti([mov('2026-02-01', 200)]);
+  assert.equal(proposta.fattura, null);
+  assert.equal(proposta.ambiguo, true);
+  assert.deepEqual(proposta.candidati.map((c) => c.numero), ['1']);
+});
+
+test('proponiAbbinamenti: importo uguale a un solo residuo preseleziona, lasciando le alternative', async () => {
+  reset([aperta('1', 600), aperta('2', 900)]);
+  const [proposta] = await proponiAbbinamenti([mov('2026-02-01', 600)]);
+  assert.equal(proposta.fattura.numero, '1');
+  assert.equal(proposta.ambiguo, false);
+  assert.deepEqual(proposta.candidati.map((c) => c.numero), ['1', '2']);
+});
+
+test('proponiAbbinamenti: due residui uguali restano da scegliere, anche con due movimenti', async () => {
+  reset([aperta('1', 600), aperta('2', 600)]);
+  const proposte = await proponiAbbinamenti([mov('2026-02-01', 600), mov('2026-03-01', 600)]);
+  for (const p of proposte) {
+    assert.equal(p.fattura, null);
+    assert.equal(p.candidati.length, 2);
+  }
+});
+
+test('proponiAbbinamenti: la fattura coperta va al movimento più vecchio; agli altri resta selezionabile, in fondo', async () => {
+  reset([aperta('1', 600), aperta('2', 900)]);
+  const [recente, vecchio, parziale] = await proponiAbbinamenti([mov('2026-03-01', 600), mov('2026-02-01', 600), mov('2026-02-15', 590)]);
+  assert.equal(vecchio.fattura.numero, '1');
+  assert.deepEqual(vecchio.candidati.map((c) => c.numero), ['1', '2']);
+  for (const p of [recente, parziale]) {
+    assert.equal(p.fattura, null);
+    assert.equal(p.ambiguo, true);
+    assert.deepEqual(p.candidati.map((c) => c.numero), ['2', '1']);
+  }
+});
+
+test('parseImporto: formato italiano, punto decimale, migliaia e simboli', async () => {
+  const { parseImporto } = await import('./pagamentiFattureService.js');
+  for (const [testo, atteso] of [
+    ['1234.56', 1234.56], ['1234,56', 1234.56], ['1.234,56', 1234.56], ['1,234.56', 1234.56], ['1.234', 1234],
+    ['1.234.567', 1234567], ['1,234,567.8', 1234567.8], ['0.375', 0.375], ['12.5', 12.5], ['150', 150],
+    ['+€ 1.500,00', 1500], ['-50.00', -50],
+  ]) assert.equal(parseImporto(testo), atteso, testo);
+});
+
+test('estraiMovimentiDaCsv: separatore dentro le virgolette, virgolette nel testo, file con virgola', async () => {
+  const { estraiMovimentiDaCsv, intestazioniCsv } = await import('./pagamentiFattureService.js');
+  const mapping = { colonnaData: 0, colonnaImporto: 1, colonnaDescrizione: 2 };
+  const csv = 'Data,Importo,Causale\n2026-02-01,"1.234,56","pagata fatt. 1, grazie"\n2026-02-02,10.50,tubo 12" nero\n2026-02-03,7.00,altro\n';
+  assert.deepEqual(intestazioniCsv(csv), ['Data', 'Importo', 'Causale']);
+  assert.deepEqual(estraiMovimentiDaCsv(csv, mapping).map((m) => [m.importo, m.descrizione]), [[1234.56, 'pagata fatt. 1, grazie'], [10.5, 'tubo 12" nero'], [7, 'altro']]);
+  assert.deepEqual(estraiMovimentiDaCsv('Data;Importo;Causale\n01/02/2026;100,00;"a;b"', mapping), [{ data: '2026-02-01', importo: 100, descrizione: 'a;b' }]);
+});
+
 test('confermaPagamento fa append senza sovrascrivere pagamenti precedenti', async () => {
   reset([
     { anno: 2026, mese: 1, clienteId: 'x', numero: '1', nettoAPagare: 600, pagamenti: [{ data: '2026-01-01', importo: 400 }] },
@@ -153,4 +211,33 @@ test('eliminaPagamento su indice fuori range lancia errore', async () => {
     { anno: 2026, mese: 1, clienteId: 'w', numero: '1', nettoAPagare: 100, pagamenti: [{ data: '2026-01-01', importo: 100 }] },
   ]);
   await assert.rejects(() => eliminaPagamento(2026, 1, 'w', 5), /non trovato/);
+});
+
+test('rilevaMappingColonne: la mappatura salvata con la vecchia firma vale se gli indici esistono nelle colonne', async () => {
+  const { rilevaMappingColonne } = await import('./pagamentiFattureService.js');
+  const { createHash } = await import('node:crypto');
+  const { setDataDir, writeJson } = await import('../lib/jsonStore.js');
+  const { mkdtemp, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const cartella = await mkdtemp(join(tmpdir(), 'mappatura-'));
+  setDataDir(cartella);
+  const mapping = { colonnaData: 0, colonnaImporto: null, colonnaEntrate: 1, colonnaDescrizione: 2 }; // campo inutilizzato a null
+  await writeJson('pagamentiMappingColonne.json', { [createHash('sha256').update('data;importo;causale').digest('hex')]: mapping });
+  assert.deepEqual(await rilevaMappingColonne(['Data', 'Importo', 'Causale'], 'Data;Importo;Causale'), mapping);
+  await rm(cartella, { recursive: true, force: true });
+});
+
+test('estraiMovimentiDaCsv: salta solo le righe di saldo del conto, non gli incassi con causale "Saldo …"', async () => {
+  const { estraiMovimentiDaCsv } = await import('./pagamentiFattureService.js');
+  const saldi = ['Saldo', 'SALDO INIZIALE', 'Saldo finale al 31/01/2026', 'Saldo contabile', 'Saldo disponibile:', 'Saldo al 31.12.2025', 'Saldo del conto al 01-02-2026', 'Saldo c/c'];
+  const incassi = ['Saldo fattura n. 12', 'SALDO FT 3/2026', 'Saldo parcella di gennaio', 'Saldo 12/2026 fattura', 'Saldo al netto ritenute', 'Saldo finale lavori'];
+  const csv = ['Data;Importo;Causale', ...[...saldi, ...incassi].map((c) => `01/02/2026;10,00;${c}`)].join('\n');
+  assert.deepEqual(estraiMovimentiDaCsv(csv, { colonnaData: 0, colonnaImporto: 1, colonnaDescrizione: 2 }).map((m) => m.descrizione), incassi);
+});
+
+test('estraiMovimentiDaCsv: una virgoletta spaiata non fa sparire l\'incasso della riga successiva', async () => {
+  const { estraiMovimentiDaCsv } = await import('./pagamentiFattureService.js');
+  const csv = 'Data;Importo;Causale\n01/02/2026;10,00;"Bonifico Rossi\n02/02/2026;1.500,00;Saldo fattura 7 - monitor 27"\n03/02/2026;30,00;altro';
+  assert.deepEqual(estraiMovimentiDaCsv(csv, { colonnaData: 0, colonnaImporto: 1, colonnaDescrizione: 2 }).map((m) => m.importo), [10, 1500, 30]);
 });

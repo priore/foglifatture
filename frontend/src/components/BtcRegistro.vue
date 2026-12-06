@@ -4,10 +4,12 @@ import SelectField from './common/SelectField.vue';
 import DateField from './common/DateField.vue';
 import ModuloPopup from './common/ModuloPopup.vue';
 import ListaPopup from './common/ListaPopup.vue';
+import DettaglioMovimentoBtc from './DettaglioMovimentoBtc.vue';
 // Registro BTC (FP-012): movimenti in ingresso (rate fattura + manuali)
 // e uscite, saldo residuo LIFO, form di registrazione con anteprima plusvalenza. Vive nella tab Bitcoin.
 import { ref, computed, watch, onMounted } from 'vue';
 import { api } from '../services/api.js';
+import { registro } from '../registroEstensioni.js';
 
 const props = defineProps({ anno: { type: Number, required: true } });
 const emit = defineEmits(['cambiato']);
@@ -23,9 +25,11 @@ const regoleProvvisorie = ref(false);
 
 const formAperto = ref(null); // 'uscita' | 'ingresso' | 'giacenza' | null
 const salvando = ref(false);
+const azioniEstese = ref(null);
 const anteprima = ref(null);
 const vuoto = () => ({ tipo: '', data: '', btc: '', euro: '', cambio: '', txid: '', custodia: '', note: '' });
 const form = ref(vuoto());
+const dettaglio = ref(null); // riga aperta nel popup di dettaglio
 
 const eur = (n) => new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(n ?? 0);
 // Wallet impostati in Impostazioni (config.walletBtc): scelta rapida per il campo wallet, che resta libero.
@@ -66,12 +70,12 @@ const righe = computed(() => {
   const a = String(props.anno);
   const plus = new Map(cessioni.value.map((c) => [c.uscita.id, c.plusvalenza]));
   const ingressi = lotti.value.filter((l) => l.data.startsWith(a)).map((l) => ({
-    id: l.id, data: l.data, direzione: 'in', tipo: TIPI[l.tipo] ?? l.tipo, fonte: l.fonte, satoshi: l.satoshi, euro: l.costoEur, txid: l.txid,
+    id: l.id, data: l.data, direzione: 'in', tipo: TIPI[l.tipo] ?? l.tipo, fonte: l.fonte, satoshi: l.satoshi, euro: l.costoEur, txid: l.txid, origine: ORIGINI[l.fonte] ?? l.fonte, dett: l,
     nota: l.costoNonDocumentato ? 'costo non documentato' : l.stato === 'consumato' ? 'consumato' : l.stato === 'parziale' ? `residuo ${btcTesto(l.residui)}` : '',
     eliminabile: l.fonte === 'manuale',
   }));
   const out = uscite.value.filter((u) => u.data.startsWith(a)).map((u) => ({
-    id: u.id, data: u.data, direzione: 'out', tipo: u.tipo, fonte: u.fonte, satoshi: u.satoshi, euro: u.ricavoEur, txid: u.txid,
+    id: u.id, data: u.data, direzione: 'out', tipo: u.tipo, fonte: u.fonte, satoshi: u.satoshi, euro: u.ricavoEur, txid: u.txid, origine: ORIGINI[u.fonte] ?? u.fonte, dett: u,
     plusvalenza: plus.get(u.id), eliminabile: true,
   }));
   return [...ingressi, ...out].sort((x, y) => x.data.localeCompare(y.data));
@@ -179,12 +183,15 @@ async function elimina(r) {
     </p>
 
     <p v-if="errore" class="avviso-riga avviso-warn" role="alert">{{ errore }}</p>
-    <p v-for="a in avvisi" :key="a" class="avviso-riga avviso-info">{{ a }}</p>
+    <p v-for="a in avvisi" :key="a" class="avviso-riga avviso-info" :class="{ 'avviso-azione': registro.btcRegistroAzioni }"><span>{{ a }}</span>
+      <button v-if="registro.btcRegistroAzioni" type="button" class="btn btn-blue" @click="azioniEstese?.apri()">{{ azioniEstese?.etichettaAvviso }}</button>
+    </p>
 
     <div class="azioni">
       <button type="button" :class="formAperto === 'uscita' ? 'btn btn-primary' : 'btn btn-ok'" @click="apri('uscita')">Registra uscita</button>
       <button type="button" :class="formAperto === 'ingresso' ? 'btn btn-primary' : 'btn btn-ok'" @click="apri('ingresso')">Aggiungi ingresso manuale</button>
       <button type="button" :class="formAperto === 'giacenza' ? 'btn btn-primary' : 'btn btn-ok'" title="Quantità posseduta senza storico dei movimenti" @click="apri('giacenza')">Dichiara giacenza</button>
+      <component :is="registro.btcRegistroAzioni" v-if="registro.btcRegistroAzioni" ref="azioniEstese" :anno="anno" :avvisi="avvisi" @cambiato="carica().then(() => emit('cambiato'))" />
     </div>
 
     <ModuloPopup v-if="formAperto" come-form :titolo="{ uscita: 'Registra uscita', ingresso: 'Aggiungi ingresso manuale', giacenza: 'Dichiara giacenza' }[formAperto]" @invia="salva" @chiudi="formAperto = null">
@@ -261,6 +268,7 @@ async function elimina(r) {
       </template>
     </ModuloPopup>
 
+    <DettaglioMovimentoBtc v-if="dettaglio" :movimento="dettaglio" @chiudi="dettaglio = null" />
     <p v-if="caricando && !righe.length" class="note-legal">Caricamento…</p>
     <p v-else-if="!righe.length" class="note-legal">Nessun movimento BTC nel {{ anno }}.</p>
     <div v-else class="tabella-scroll">
@@ -269,7 +277,7 @@ async function elimina(r) {
           <tr><th>Data</th><th>Movimento</th><th>Tipo</th><th>BTC</th><th>EUR</th><th>Esito</th><th><span class="sr-only">Azioni</span></th></tr>
         </thead>
         <tbody>
-          <tr v-for="r in righe" :key="r.id">
+          <tr v-for="r in righe" :key="r.id" class="riga-cliccabile" tabindex="0" role="button" :aria-label="`Dettaglio movimento del ${dataIt(r.data)}`" @click="dettaglio = r" @keydown.enter.self.prevent="dettaglio = r" @keydown.space.self.prevent="dettaglio = r">
             <td>{{ dataIt(r.data) }}</td>
             <td>{{ r.direzione === 'in' ? 'Ingresso' : 'Uscita' }} · {{ r.tipo }}</td>
             <td :title="r.fonte === 'fattura' ? 'Rata di fattura: si elimina dalla pagina fattura' : null">{{ ORIGINI[r.fonte] ?? r.fonte }}</td>
@@ -280,7 +288,7 @@ async function elimina(r) {
               <span v-else class="nota">{{ r.nota }}</span>
             </td>
             <td>
-              <button v-if="r.eliminabile" type="button" class="btn-elimina" aria-label="Elimina movimento" title="Elimina" @click="elimina(r)">✕</button>
+              <button v-if="r.eliminabile" type="button" class="btn-elimina" aria-label="Elimina movimento" title="Elimina" @click.stop="elimina(r)">✕</button>
             </td>
           </tr>
         </tbody>
@@ -301,6 +309,8 @@ async function elimina(r) {
 .anteprima { margin-top: 14px; }
 .tabella-registro th:nth-child(n+4):nth-child(-n+6), .tabella-registro td:nth-child(n+4):nth-child(-n+6) { text-align: center; }
 .tabella-scroll { position: relative; overflow-x: auto; max-height: 320px; overflow-y: auto; }
+.riga-cliccabile { cursor: pointer; }
+.riga-cliccabile:hover, .riga-cliccabile:focus-visible { background: var(--ground); }
 .pos { color: var(--ok); }
 .neg { color: var(--warn); }
 .nota { font-size: var(--font-size-xs); color: var(--muted); }

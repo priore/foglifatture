@@ -26,6 +26,12 @@ test('partita IVA troncata (bug reale: 165 invece di 00165) viene rilevata', () 
   assert.match(r.errori.join(';'), /Codice Destinatario SDI cliente/);
 });
 
+test('cliente PA (codice ufficio di 6 caratteri) fermato: il formato FPA12 non è supportato', () => {
+  const r = validaDatiFatturaPA({ fornitore, cliente: { ...cliente, codiceDestinatarioSdi: 'UFABCD' }, fattura });
+  assert.equal(r.valido, false);
+  assert.match(r.errori.join(';'), /Pubblica Amministrazione/);
+});
+
 test('campi mancanti riportati singolarmente', () => {
   const r = validaDatiFatturaPA({ fornitore: { ...fornitore, cap: '' }, cliente, fattura: { ...fattura, numero: '' } });
   assert.equal(r.valido, false);

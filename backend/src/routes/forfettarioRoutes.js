@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { ANNO_RE, validaParametriChiave } from '../lib/parametriPercorso.js';
 import multer from 'multer';
 import { readFile } from 'node:fs/promises';
 import { getConfig, saveConfig } from '../services/configService.js';
@@ -7,7 +8,7 @@ import { aggiornaAtecoSettoriDaGemini, elencaModelliGemini, verificaESalvaModell
 import { verificaESalvaModelloGroq, verificaESalvaModelloClaude } from '../services/pagamentiFattureService.js';
 import { listVersamenti, aggiungiVersamento, eliminaVersamento, estraiVersamentiDaTesto, importaVersamenti, esportaVersamentiCsv } from '../services/versamentiF24Service.js';
 import { esportaReportCommercialistaCsv } from '../services/exportService.js';
-import { rilevaMappingColonne, estraiMovimentiDaCsv, proponiAbbinamenti, confermaPagamento, confermaPagamentoBtc, confermaPagamentoValuta, eliminaPagamento, fattureAperte } from '../services/pagamentiFattureService.js';
+import { rilevaMappingColonne, intestazioniCsv, estraiMovimentiDaCsv, proponiAbbinamenti, confermaPagamento, confermaPagamentoBtc, confermaPagamentoValuta, eliminaPagamento, fattureAperte } from '../services/pagamentiFattureService.js';
 import { cambioPer, valuteSupportate } from '../services/cambiValutaService.js';
 import { prossimeScadenzeFiscali, scadenzeIntrastatAnno } from '../services/scadenzeFiscaliService.js';
 import { stimaVersamenti, accantonamentoAnno } from '../services/stimaVersamentiService.js';
@@ -19,11 +20,19 @@ import { listCrediti, aggiungiCredito, eliminaCredito, creditiConResiduo, sugger
 import { exchangeEffettivo, impostaExchangeRiferimento, leggiMovimenti, aggiungiIngresso, aggiungiUscita, eliminaIngresso, eliminaUscita, impostaValoreMercato, dichiaraGiacenza } from '../services/movimentiBtcService.js';
 import { lottiConStato, calcolaPlusvalenze, riepilogoAnnuale, anteprimaUscita } from '../services/lottiBtcService.js';
 import { importaDaFile } from '../services/importFileBtcService.js';
-import { leggiProposte, confermaProposta, scartaProposta, ripristinaProposta, controllaOra } from '../services/importBtcService.js';
-import { prezzoChiusura3112 } from '../services/prezzoStoricoBtcService.js';
+import { leggiProposte, leggiEtichetteEsterne, arricchisciProposta, ricordaIndirizzo, confermaProposta, scartaProposta, ripristinaProposta, controllaOra } from '../services/importBtcService.js';
+import { prezzoChiusura3112, prezzoChiusuraGiorno, prezzoAlMomento, exchangeSupportati } from '../services/prezzoStoricoBtcService.js';
 import { scadenzeBollo } from '../services/bolloTrimestrale.js';
 
 export const forfettarioRoutes = Router();
+
+// Anno fiscale di 4 cifre in query o nel percorso: "abc" o "99999" non arrivano ai servizi (con date NaN
+// i calcoli di scadenze e rate potevano non terminare mai e bloccare il server).
+forfettarioRoutes.use((req, res, next) => {
+  if (req.query.anno !== undefined && !ANNO_RE.test(String(req.query.anno))) return res.status(400).json({ errore: 'Anno non valido: 1900-2099' });
+  next();
+});
+validaParametriChiave(forfettarioRoutes);
 
 const uploadCsv = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
 
@@ -315,7 +324,7 @@ forfettarioRoutes.patch('/f24/:id/stato', async (req, res) => {
     const f24 = await aggiornaStatoF24(req.params.id, stato);
     res.json(f24);
   } catch (err) {
-    const status = err.message.includes('non trovato') ? 404 : err.message.includes('non valido') ? 400 : 500;
+    const status = err.client === true ? err.status : (err.message.includes('non trovato') ? 404 : err.message.includes('non valido') ? 400 : 500);
     res.status(status).json({ errore: err.message });
   }
 });
@@ -428,8 +437,7 @@ forfettarioRoutes.post('/pagamenti/analizza-csv', uploadCsv.single('file'), asyn
   try {
     const testoCsv = req.file.buffer.toString('utf-8');
     const [primaRiga] = testoCsv.split(/\r?\n/);
-    const intestazioni = primaRiga.split(',').map((c) => c.trim().replace(/^"|"$/g, ''));
-    const mapping = await rilevaMappingColonne(intestazioni);
+    const mapping = await rilevaMappingColonne(intestazioniCsv(testoCsv), primaRiga);
     const movimenti = estraiMovimentiDaCsv(testoCsv, mapping);
     if (!movimenti.length) return res.status(400).json({ errore: 'Nessun movimento riconosciuto nel file' });
     const proposte = await proponiAbbinamenti(movimenti);
@@ -568,6 +576,11 @@ forfettarioRoutes.post('/btc/plusvalenze/anteprima', async (req, res) => {
 forfettarioRoutes.get('/btc/rw/prezzo-storico', async (req, res) => {
   try {
     const exchange = req.query.exchange || exchangeEffettivo(await leggiMovimenti());
+    // `ora` (ISO) o `data` (AAAA-MM-GG): prezzo di quel minuto o chiusura di quel giorno, per precompilare il controvalore di un movimento importato.
+    // Exchange senza API storica: ripiego su Binance, il prezzo resta modificabile a mano.
+    const ex = exchangeSupportati().includes(exchange) ? exchange : 'binance';
+    if (req.query.ora) return res.json(await prezzoAlMomento(req.query.ora, ex)); // istante ISO: prezzo al minuto
+    if (req.query.data) return res.json(await prezzoChiusuraGiorno(req.query.data, ex));
     res.json(await prezzoChiusura3112(Number(req.query.anno), exchange));
   } catch (err) {
     res.status(400).json({ errore: err.message });
@@ -601,7 +614,10 @@ forfettarioRoutes.post('/btc/import/file', uploadCsv.single('file'), async (req,
       formato: req.body.formato || 'auto',
       mapping: req.body.mapping ? JSON.parse(req.body.mapping) : undefined,
       conferma: req.body.conferma === 'true',
+      anteprima: req.body.anteprima === 'true',
+      anni: req.body.anni ? JSON.parse(req.body.anni) : undefined,
       config: await getConfig(),
+      nomeFile: req.file.originalname,
     }));
   } catch (err) {
     res.status(err.codice === 'AUTORIZZAZIONE_RICHIESTA' ? 403 : 400).json({ errore: err.message, codice: err.codice });
@@ -610,10 +626,11 @@ forfettarioRoutes.post('/btc/import/file', uploadCsv.single('file'), async (req,
 
 // Proposte di import (polling blockchain + file) e stato del polling: la UI le conferma o le scarta.
 forfettarioRoutes.get('/btc/import', async (_req, res) => {
-  const { importBtc, walletBtc } = await getConfig();
+  const { importBtc, walletBtc, indirizziNoti = [] } = await getConfig();
   const { proposte, ultimoControllo, ultimoErrore } = await leggiProposte();
+  const esterne = await leggiEtichetteEsterne();
   res.json({
-    proposte, ultimoControllo, ultimoErrore,
+    proposte: proposte.map((p) => arricchisciProposta(p, indirizziNoti, esterne)), ultimoControllo, ultimoErrore,
     impostazioni: { abilitato: importBtc.abilitato, avvisoPrivacyAccettato: importBtc.avvisoPrivacyAccettato, intervalloMinuti: importBtc.intervalloMinuti, walletConfigurati: walletBtc.length > 0 },
   });
 });
@@ -626,6 +643,14 @@ forfettarioRoutes.post('/btc/import/controlla', async (_req, res) => {
     res.json(await controllaOra(config));
   } catch (err) {
     res.status(502).json({ errore: err.message });
+  }
+});
+
+forfettarioRoutes.post('/btc/import/indirizzi-noti', async (req, res) => {
+  try {
+    res.json(await ricordaIndirizzo(req.body));
+  } catch (err) {
+    res.status(400).json({ errore: err.message });
   }
 });
 

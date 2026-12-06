@@ -8,7 +8,7 @@ def block(msg):
     print("Bloccato: " + msg, file=sys.stderr)
     sys.exit(2)
 
-SECRET_NAME = re.compile(r"^(\.env(\.(local|production|development))?|config\.json|[^/]*\.(pem|key|p8|p12|pfx|keystore|jks|mobileprovision)|social\.env|web\.config|app\.config|settings\.settings|appsettings[^/]*\.json)$", re.I)
+SECRET_NAME = re.compile(r"^(\.env(\.(local|production|development))?|config\.json|[^/]*\.(pem|key|p8|p12|pfx|keystore|jks|mobileprovision)|social\.env|cloud-clients(?!\.example)[^/]*\.json|web\.config|app\.config|settings\.settings|appsettings[^/]*\.json)$", re.I)
 SECRET_DIR = re.compile(r"(^|/)(backend/(data|logs)|\.config/(foglifatture|prioregroup))(/|$)")
 
 def extra_names():
@@ -45,6 +45,15 @@ if re.search(r"\bgh\s+auth\s+(token|status\b[^|;&]*(-t|--show-token))|\bgit\s+cr
 if re.search(r"(^|[|;&]\s*)(printenv|env|export\s+-p|set)\s*($|[|;&])", cmd):
     block("dump delle variabili d'ambiente (possono contenere segreti). Leggi una variabile alla volta, solo se non sensibile.")
 
+def recursive_grep_prints(toks):
+    # grep -r entra nei file .env ignorati da git e ne stampa le righe: serve un modo che non stampi valori
+    flags = [t for t in toks[1:] if t.startswith("-")]
+    if not any(f == "--recursive" or re.fullmatch(r"-[a-zA-Z]*[rR][a-zA-Z]*", f) for f in flags):
+        return False
+    quiet = ("--files-with-matches", "--files-without-match", "--count", "--quiet", "--silent")
+    return not any(f in quiet or re.fullmatch(r"-[a-zA-Z]*[lLcq][a-zA-Z]*", f) or f.startswith("--include")
+                   or re.match(r"--exclude(-dir)?=?.*env", f, re.I) for f in flags)
+
 for seg in re.split(r"\|\||&&|[|;&\n]|\$\(|`|\)", cmd):
     seg = seg.strip()
     if not seg or "safecfg.py" in seg:
@@ -56,7 +65,9 @@ for seg in re.split(r"\|\||&&|[|;&\n]|\$\(|`|\)", cmd):
     toks = [t for t in toks if not re.fullmatch(r"\w+=\S*", t)]  # assegnamenti di variabili in testa
     if not toks:
         continue
-    secrets = [t for t in toks[1:] + ([toks[0]] if toks[0][:1] in "<>" else []) if is_secret(t)]
+    if toks[0].rsplit("/", 1)[-1] in ("grep", "egrep", "fgrep") and recursive_grep_prints(toks):
+        block("grep ricorsivo: può stampare valori dai file .env. Usa git grep o rg (saltano i file ignorati), oppure -l/-c/-q, --include o --exclude=*.env.")
+    secrets =[t for t in toks[1:] + ([toks[0]] if toks[0][:1] in "<>" else []) if is_secret(t)]
     if not secrets:
         continue
     verb = toks[0].rsplit("/", 1)[-1]

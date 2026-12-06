@@ -13,6 +13,10 @@
 // Nota: i provider CLI (agy, gh copilot) non supportano tool use (google_search, web_search).
 // I service che richiedono ricerca web devono usare opzioni.soloApiKey = true.
 import { spawn } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { ambienteCli } from '../lib/ambienteCli.js';
 import {
   leggiGeminiApiKey, leggiGeminiModello,
   leggiClaudeApiKey, leggiClaudeModello, leggiClaudeWorkspaceId,
@@ -37,16 +41,27 @@ const PATH_ARRICCHITO = [
   '/bin',
   process.env.PATH,
 ].filter(Boolean).join(':');
-const ENV_CLI = { ...process.env, PATH: PATH_ARRICCHITO };
+const ENV_CLI = ambienteCli(PATH_ARRICCHITO);
 
 const ENDPOINT_OLLAMA = 'http://localhost:11434';
 const ENDPOINT_LMSTUDIO = 'http://localhost:1234';
 
 // Esegue un comando CLI con timeout, restituisce stdout come stringa.
 // Solleva se exit code != 0 o timeout.
-function eseguiCli(comando, args, timeoutMs = TIMEOUT_CLI_MS) {
+// Le CLI sono agenti che leggono la cartella di lavoro: partono in una cartella vuota usa e getta, così
+// non raccolgono da sole i file del programma come contesto. Non è un isolamento: possono leggere percorsi assoluti.
+export async function eseguiCli(comando, args, timeoutMs = TIMEOUT_CLI_MS) {
+  const cwd = await mkdtemp(path.join(tmpdir(), 'foglifatture-ai-'));
+  try {
+    return await avviaCli(comando, args, timeoutMs, cwd);
+  } finally {
+    await rm(cwd, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+function avviaCli(comando, args, timeoutMs, cwd) {
   return new Promise((resolve, reject) => {
-    const proc = spawn(comando, args, { stdio: ['ignore', 'pipe', 'pipe'], env: ENV_CLI });
+    const proc = spawn(comando, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], env: ENV_CLI });
     let stdout = '';
     let stderr = '';
     proc.stdout.on('data', (d) => { stdout += d; });
@@ -271,6 +286,9 @@ async function chiamaLlmLocale(prompt) {
 // Restituisce: { testo: string, fonte: string }
 // Solleva Error con .erroriProvider (array) se tutti i provider falliscono.
 export async function chiamaAI(prompt, opzioni = {}) {
+  // Sotto il test runner di Node (variabile impostata da `node --test`) nessun provider reale, CLI
+  // comprese: i test che vogliono una risposta sostituiscono questo modulo con mock.module.
+  if (process.env.NODE_TEST_CONTEXT) throw new Error('AI disattivata nei test');
   const errori = [];
   const disabilitati = await leggiProviderDisabilitati();
 

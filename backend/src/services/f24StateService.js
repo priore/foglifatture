@@ -7,6 +7,7 @@
 // annullabileEntro = 3 giorni lavorativi prima di dataPagamento (per F24 programmati via i24).
 import { readJson, writeJson } from '../lib/jsonStore.js';
 import { randomUUID } from 'node:crypto';
+import { erroreParametro } from '../lib/parametriPercorso.js';
 import { primoGiornoLavorativo } from './scadenzeFiscaliService.js';
 import { creditiConResiduo, compensaCrediti } from './creditiService.js';
 import { regoleAnno } from './regoleFiscaliService.js';
@@ -20,8 +21,12 @@ const STATI_VALIDI = ['da_pagare', 'programmato', 'pagato', 'annullato'];
 // Sottrae giorni lavorativi a ritroso: incrementa di 1 giorno verso il passato finché non
 // raggiunge 3 giorni "veri" (non festivi, non weekend).
 export function annullabileEntro(dataPagamento) {
+  if (typeof dataPagamento !== 'string') throw erroreParametro('Data di pagamento non valida');
   const [anno, mese, giorno] = dataPagamento.split('-').map(Number);
   let d = new Date(anno, mese - 1, giorno);
+  // Data non valida o non canonica (es. 2026-02-31, che Date sposterebbe a marzo): senza il controllo il ciclo
+  // sotto, con NaN, non terminerebbe mai.
+  if (d.getFullYear() !== anno || d.getMonth() !== mese - 1 || d.getDate() !== giorno) throw erroreParametro(`Data di pagamento non valida: ${dataPagamento}`);
   let lavorativi = 0;
   while (lavorativi < 3) {
     d = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1);

@@ -4,10 +4,10 @@
 // Se l'AdE pubblica una nuova edizione l'impronta cambia e la stampa si blocca con un errore chiaro:
 // meglio un errore che numeri nelle caselle sbagliate.
 import { createHash } from 'node:crypto';
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { writeFile, mkdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { DATA_DIR } from './jsonStore.js';
+import { DATA_DIR, leggiConRiprova } from './jsonStore.js';
 import { registro } from '../services/fontiNormativeService.js';
 
 export function percorsoModelloPdf(id) {
@@ -25,7 +25,7 @@ export async function caricaModelloPdf(id) {
     if (!res.ok) throw new Error(`Impossibile scaricare il modello "${voce.titolo}" da AdE (${res.status}). Salvarlo manualmente in backend/data/modelli/${id}.pdf`);
     await writeFile(dest, Buffer.from(await res.arrayBuffer()));
   }
-  const buf = await readFile(dest);
+  const buf = await leggiConRiprova(dest);
   const hash = createHash('sha256').update(buf).digest('hex');
   if (hash !== voce.sha256Originale) {
     throw new Error(`Il modello "${voce.titolo}" ha un'impronta SHA-256 diversa (${hash}): l'AdE potrebbe aver pubblicato una nuova edizione e le coordinate non corrispondere più alle caselle. Ricalibrare le coordinate e aggiornare l'impronta nel registro fonti.`);

@@ -3,6 +3,7 @@ import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { access } from 'node:fs/promises';
 import { isAuthConfigurato } from '../lib/auth.js';
+import { ambienteCli } from '../lib/ambienteCli.js';
 import { leggiCredenzialiOAuth, salvaCredenzialiOAuth, leggiLlmLocaleUrl } from '../services/envService.js';
 
 const execFileAsync = promisify(execFile);
@@ -18,7 +19,7 @@ const PATH_ARRICCHITO = [
   process.env.PATH,
 ].filter(Boolean).join(':');
 
-const ENV_CLI = { ...process.env, PATH: PATH_ARRICCHITO };
+const ENV_CLI = ambienteCli(PATH_ARRICCHITO);
 
 export const oauthConfigRoutes = Router();
 

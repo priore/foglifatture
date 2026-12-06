@@ -19,6 +19,12 @@ function oggiRoma(adesso = new Date()) {
   return adesso.toLocaleDateString('en-CA', { timeZone: 'Europe/Rome' });
 }
 
+export const ERRORE_CLIENTE_PA = 'Codice Destinatario di 6 caratteri: è un ufficio della Pubblica Amministrazione e il formato fattura PA non è supportato';
+
+// 6 caratteri = codice ufficio della PA: richiede il formato FPA12, qui si produce solo FPR12.
+export const eUfficioPA = (cliente) => (cliente?.paese ?? 'IT').toUpperCase() === 'IT'
+  && String(cliente?.codiceDestinatarioSdi ?? '').trim().length === 6;
+
 function requireCampo(errori, valore, etichetta) {
   if (valore == null || String(valore).trim() === '') errori.push(`${etichetta} mancante`);
 }
@@ -69,6 +75,7 @@ export function validaDatiFatturaPA({ fornitore, cliente, fattura }, adesso = ne
     requireCampo(errori, cliente?.provincia, 'Provincia cliente');
     requireCampo(errori, cliente?.codiceDestinatarioSdi, 'Codice Destinatario SDI cliente');
     requireMatch(errori, cliente?.codiceDestinatarioSdi, RE_CODICE_DESTINATARIO, 'Codice Destinatario SDI cliente (6-7 caratteri)');
+    if (eUfficioPA(cliente)) errori.push(ERRORE_CLIENTE_PA);
   } else {
     requireCampo(errori, cliente?.comune, 'Città/Comune cliente');
   }

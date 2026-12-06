@@ -14,6 +14,7 @@ import ClienteSwitcher from '../components/common/ClienteSwitcher.vue';
 import TemplateStampa from '../components/common/TemplateStampa.vue';
 import { api } from '../services/api.js';
 import { capacita } from '../composables/useCapacita.js';
+import { registro } from '../registroEstensioni.js';
 import { caricaQuota, daAccantonare } from '../composables/useAccantonamento.js';
 import { esportaPdf, generaPdfBlob } from '../composables/usePdfExport.js';
 import { inviaPdfEmail } from '../composables/useMailto.js';
@@ -55,6 +56,8 @@ const previsioneManuale = ref(null);
 let _previsioneDebounce = null;
 const dataFattura = ref('');
 const dataScadenzaPagamento = ref('');
+const rate = ref(null); // rate di pagamento (estensione): null = pagamento unico
+const rateToccate = ref(false); // solo se scelte qui vanno nel corpo di «Genera»; altrimenti il backend tiene quelle congelate finché tornano
 const salvandoScadenza = ref(false);
 
 const importoValido = computed(() => Number.isFinite(Number(importoManuale.value)) && Number(importoManuale.value) > 0);
@@ -75,7 +78,8 @@ watch(soloFatture, (v) => { if (v) modoManuale.value = true; }, { immediate: tru
 const descrizioneVisualizzata = computed(() => {
   if (modoManuale.value) return descrizioneManuale.value;
   const descrizioneSalvata = fatturaGenerata.value?.descrizione;
-  const oreTotali = fatturaGenerata.value?.oreTotali ?? anteprima.value?.totaleOre;
+  // Fattura salvata senza ore (importata a più righe): non si prendono quelle del timesheet di oggi.
+  const oreTotali = fatturaGenerata.value ? fatturaGenerata.value.oreTotali : anteprima.value?.totaleOre;
   if (descrizioneSalvata) {
     if (/ore/i.test(descrizioneSalvata) || oreTotali == null) return descrizioneSalvata;
     return `${descrizioneSalvata} per un totale di ${oreTotali.toFixed(2)} ore mensili.`;
@@ -116,14 +120,39 @@ const datiFattura = computed(() => {
     causaleBtc: fatturaGenerata.value?.causaleBtc ?? clienteCorrente.value.causaleBtc,
     pagamento: fatturaGenerata.value ? (fatturaGenerata.value.pagamento ?? null) : pagamentoDaConfig(config.value, clienteCorrente.value),
     dataScadenzaPagamento: fatturaGenerata.value?.dataScadenzaPagamento ?? null,
+    rate: rate.value,
   });
 });
+
+// Copia in arrivo da «Duplica» (estensione): si applica quando la destinazione è caricata e ancora senza fattura.
+let copiaInArrivo = null;
+function duplicaIn({ anno: a, mese: m, clienteId: c, importo, descrizione }) {
+  copiaInArrivo = { importo, descrizione };
+  anno.value = a;
+  mese.value = m;
+  clienteId.value = c;
+}
 
 async function caricaAnteprima() {
   if (!clienteId.value) return;
   anteprima.value = await api.anteprimaFattura(anno.value, mese.value, clienteId.value);
   fatturaGenerata.value = await api.getFattura(anno.value, mese.value, clienteId.value);
   dataFattura.value = fatturaGenerata.value?.data ?? dataDefault();
+  rate.value = fatturaGenerata.value?.rate ?? null;
+  rateToccate.value = false;
+  // Valuta congelata nella fattura: senza ricaricarla, «Rigenera» perde la causale con il cambio.
+  const v = fatturaGenerata.value?.valutaFattura;
+  valutaFatturaCodice.value = v?.codice ?? '';
+  valutaFatturaCambio.value = v?.cambio ?? null;
+  valutaFatturaFonte.value = v?.fonte ?? '';
+  valutaFatturaDataQuotazione.value = v?.dataQuotazione ?? '';
+  dataCambioFattura = fatturaGenerata.value?.data ?? '';
+  if (copiaInArrivo && !fatturaGenerata.value) {
+    modoManuale.value = true;
+    importoManuale.value = copiaInArrivo.importo;
+    descrizioneManuale.value = copiaInArrivo.descrizione;
+  }
+  copiaInArrivo = null;
   dataScadenzaPagamento.value = fatturaGenerata.value?.dataScadenzaPagamento ?? '';
   await caricaRicevuteSdi();
 }
@@ -147,11 +176,18 @@ const valutaFatturaFonte = ref('');
 const valutaFatturaDataQuotazione = ref('');
 const caricandoCambioFattura = ref(false);
 const erroreCambioFattura = ref('');
+let dataCambioFattura = ''; // data della fattura per cui il cambio è stato preso o congelato
+
+// Cambiando la data della fattura il cambio si riprende per il nuovo giorno (sostituisce anche un valore modificato a mano).
+watch(dataFattura, (nuova) => {
+  if (valutaFatturaCodice.value && valutaFatturaCambio.value && nuova && nuova !== dataCambioFattura) recuperaCambioFattura();
+});
 
 async function recuperaCambioFattura() {
   const codice = valutaFatturaCodice.value.toUpperCase();
   if (!codice || codice === 'EUR') return;
   const data = dataFattura.value || new Date().toISOString().slice(0, 10);
+  dataCambioFattura = data;
   caricandoCambioFattura.value = true;
   erroreCambioFattura.value = '';
   try {
@@ -171,6 +207,7 @@ async function generaFattura(confermaSoglia = false) {
     ? { importo: Number(importoManuale.value), descrizione: descrizioneManuale.value, data: dataFattura.value }
     : { data: dataFattura.value };
   if (confermaSoglia) dati.confermaSoglia = true;
+  if (rateToccate.value) dati.rate = rate.value ?? [];
   const codice = valutaFatturaCodice.value.toUpperCase();
   if (codice && codice !== 'EUR' && valutaFatturaCambio.value > 0) {
     dati.valutaCodice = codice;
@@ -180,6 +217,8 @@ async function generaFattura(confermaSoglia = false) {
   }
   try {
     fatturaGenerata.value = await api.generaFattura(anno.value, mese.value, clienteId.value, dati);
+    rate.value = fatturaGenerata.value?.rate ?? null;
+    rateToccate.value = false;
     caricaSequenza();
     dataFattura.value = fatturaGenerata.value?.data ?? dataFattura.value;
     await caricaRicevuteSdi();
@@ -503,10 +542,10 @@ async function inviaEmail() {
     const oggetto = `Fattura ${fatturaGenerata.value?.numero ?? ''} — ${String(mese.value).padStart(2, '0')}/${anno.value}`;
     const corpo = `Buongiorno,\n\nin allegato la fattura relativa al mese di ${String(mese.value).padStart(2, '0')}/${anno.value}.\n\nCordiali saluti.`;
     const emailDest = clienteCorrente.value.emailFattura || clienteCorrente.value.email;
-    const risultato = await inviaPdfEmail(pdfBlob, nomeFile, emailDest, oggetto, corpo);
-    esitoEmail.value = risultato.modalita === 'mail-app-mac'
+    const risultato = await inviaPdfEmail(pdfBlob, nomeFile, emailDest, oggetto, corpo, { tipo: 'fattura', anno: anno.value, mese: mese.value, clienteId: clienteId.value });
+    esitoEmail.value = risultato.messaggio ?? (risultato.modalita === 'mail-app-mac'
       ? 'Bozza aperta in Mail con allegato pronto'
-      : 'PDF salvato e rivelato nel file manager: trascinalo nella mail appena aperta';
+      : 'PDF salvato e rivelato nel file manager: trascinalo nella mail appena aperta');
   } catch (err) {
     esitoEmail.value = `Errore: ${err.message}`;
   } finally {
@@ -579,8 +618,8 @@ onMounted(async () => {
           <div class="card-head"><h2>Calcolo compenso</h2></div>
           <div class="card-body">
             <table class="data-table">
-              <tr v-if="!modoManuale"><td>Ore totali mensili</td><td style="text-align:right">{{ (fatturaGenerata?.oreTotali ?? anteprima.totaleOre).toFixed(2) }}</td></tr>
-              <tr v-if="!modoManuale"><td>Tariffa oraria</td><td style="text-align:right">€ {{ (fatturaGenerata?.tariffaOraria ?? clienteCorrente.tariffaOraria).toFixed(2) }}</td></tr>
+              <tr v-if="!modoManuale && (!fatturaGenerata || fatturaGenerata.oreTotali != null)"><td>Ore totali mensili</td><td style="text-align:right">{{ (fatturaGenerata?.oreTotali ?? anteprima.totaleOre).toFixed(2) }}</td></tr>
+              <tr v-if="!modoManuale && (!fatturaGenerata || fatturaGenerata.tariffaOraria != null)"><td>Tariffa oraria</td><td style="text-align:right">€ {{ (fatturaGenerata?.tariffaOraria ?? clienteCorrente.tariffaOraria).toFixed(2) }}</td></tr>
               <tr><td>Imponibile</td><td style="text-align:right">€ {{ anteprimaEffettiva.imponibile.toFixed(2) }}</td></tr>
               <tr v-if="anteprimaEffettiva.rivalsaInps > 0"><td>Rivalsa INPS 4%</td><td style="text-align:right">€ {{ anteprimaEffettiva.rivalsaInps.toFixed(2) }}</td></tr>
               <tr v-else><td>Rivalsa INPS</td><td style="text-align:right">assente</td></tr>
@@ -605,10 +644,13 @@ onMounted(async () => {
               <label>Data fattura</label>
               <DateField v-model="dataFattura" titolo="Data fattura" descrizione="Data di emissione della fattura definitiva" :disabled="fatturaAccettataSdi" />
             </div>
+            <component :is="registro.fatturaDuplica" v-if="registro.fatturaDuplica && fatturaGenerata" :fattura="fatturaGenerata" :anno="anno" :mese="mese" :cliente-id="clienteId" :clienti="clientiAttivi" @duplica="duplicaIn" />
+            <component :is="registro.fatturaRate" v-if="registro.fatturaRate" :model-value="rate" :totale="anteprimaEffettiva.nettoAPagare" :data-fattura="dataFattura" :generata="Boolean(fatturaGenerata)" :disabled="fatturaAccettataSdi" :senza-pagamento="!datiFattura?.pagamento" @update:model-value="rate = $event; rateToccate = true" />
             <div class="field" v-if="fatturaGenerata">
               <label>Scadenza pagamento</label>
-              <DateField v-model="dataScadenzaPagamento" titolo="Scadenza pagamento" descrizione="Termine entro cui il cliente deve saldare" :disabled="salvandoScadenza" @change="salvaScadenzaPagamento" />
-              <small class="note-legal">Termine commerciale, non fiscale: modificabile anche a fattura già emessa. Va in XML (DatiPagamento) se la fattura non è ancora stata inviata.</small>
+              <DateField v-model="dataScadenzaPagamento" titolo="Scadenza pagamento" descrizione="Termine entro cui il cliente deve saldare" :disabled="salvandoScadenza || Boolean(fatturaGenerata.rate?.length)" @change="salvaScadenzaPagamento" />
+              <small v-if="fatturaGenerata.rate?.length" class="note-legal">Fattura con pagamento a rate: ogni rata ha la sua scadenza, questo campo non si usa.</small>
+              <small v-else class="note-legal">Termine commerciale, non fiscale: modificabile anche a fattura già emessa. Va in XML (DatiPagamento) se la fattura non è ancora stata inviata.</small>
             </div>
             <div class="field" v-if="fatturaGenerata?.pagamenti?.length">
               <label>Pagamenti registrati {{ fatturaGenerata.residuo > 0 ? `(residuo ${formattaEuro(fatturaGenerata.residuo)})` : '(saldata)' }}</label>
@@ -729,9 +771,9 @@ onMounted(async () => {
               </ModuloPopup>
             </div>
             <div v-if="!fatturaAccettataSdi" class="field">
-              <label>Valuta fattura</label>
+              <label>Controvalore in valuta estera</label>
               <div style="display:flex;gap:6px">
-                <SelectField titolo="Valuta della fattura" descrizione="EUR oppure valuta estera della fattura" v-model="valutaFatturaCodice" style="flex:1">
+                <SelectField titolo="Controvalore in valuta estera" descrizione="Valuta in cui indicare il corrispettivo nella causale" v-model="valutaFatturaCodice" style="flex:1">
                   <option value="">EUR (default)</option>
                   <option v-for="v in valuteLista" :key="v.codice" :value="v.codice">{{ v.codice }} — {{ v.nome }}</option>
                 </SelectField>
@@ -742,7 +784,7 @@ onMounted(async () => {
                 <small class="note-legal" style="flex:2">{{ valutaFatturaFonte }} del {{ valutaFatturaDataQuotazione }} — quantità di {{ valutaFatturaCodice }} per 1 EUR. Modificabile.</small>
               </div>
               <span v-if="erroreCambioFattura" class="note-legal" style="color:var(--warn)">{{ erroreCambioFattura }}</span>
-              <small class="note-legal">Lascia EUR per fatture in euro. Il cambio viene incluso nell'XML (Causale) e congelato alla generazione. Invia la data a Banca d'Italia (servizio esterno).</small>
+              <small class="note-legal">Gli importi della fattura restano in euro: con una valuta estera la causale dell'XML riporta il corrispettivo nella valuta, con cambio e fonte, congelati alla generazione. Invia la data a Banca d'Italia (servizio esterno).</small>
             </div>
             <button class="btn btn-primary" :disabled="fatturaAccettataSdi || (modoManuale && (!importoValido || !descrizioneManuale))" @click="generaFattura()">
               {{ fatturaGenerata ? 'Rigenera fattura' : 'Genera fattura' }} n. {{ fatturaGenerata?.numero ?? '' }}

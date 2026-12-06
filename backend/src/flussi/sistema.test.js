@@ -23,6 +23,13 @@ test('GET configurazione: nessuna password in chiaro verso il client', async () 
   }
 });
 
+test('PUT configurazione con corpo null o non JSON: 400, non 500', async () => {
+  for (const corpo of [null, 'testo']) {
+    const r = await amb.api('PUT', '/api/config', corpo);
+    assert.equal(r.stato, 400, JSON.stringify(corpo));
+  }
+});
+
 test("termini d'uso: senza approvazione specifica non si accettano, poi accettati e ricordati", async () => {
   const t = (await amb.api('GET', '/api/termini')).corpo;
   assert.equal(t.accettati, false);

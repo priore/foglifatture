@@ -46,6 +46,83 @@ test('import: cliente sconosciuto creato dall\'anagrafica XML (mai sovrascrivend
   });
 });
 
+test('reimport sulla stessa fattura: incassi e invii restano; un XML con altro numero non la sostituisce', async () => {
+  const percorso = `/api/invoice/${ANNO}/2/${CLI.it}`;
+  const prima = (await amb.api('GET', percorso)).corpo;
+  assert.equal(prima.pagamenti.length, 1);
+  const xml = await xmlDi(2, CLI.it);
+  const conCliente = (nome, contenuto) => { const fd = file(nome, contenuto); fd.append('clienteId', CLI.it); return fd; };
+
+  const r = await amb.api('POST', '/api/import/fattura', conCliente('stessa.xml', xml));
+  assert.equal(r.stato, 200, r.testo.slice(0, 200));
+  const dopo = (await amb.api('GET', percorso)).corpo;
+  assert.deepEqual(dopo.pagamenti, prima.pagamenti);
+  assert.equal(dopo.nettoAPagare, prima.nettoAPagare);
+  assert.equal(dopo.imponibile, prima.imponibile);
+
+  const altro = await amb.api('POST', '/api/import/fattura', conCliente('altro.xml', xml.replace(/<Numero>[^<]*<\/Numero>/, '<Numero>999</Numero>')));
+  assert.equal(altro.stato, 400);
+  assert.match(altro.corpo.errore, /esiste già la fattura n\./);
+  assert.deepEqual((await amb.api('GET', percorso)).corpo, dopo, 'fattura invariata');
+});
+
+test('import: una nota di credito è rifiutata e non crea né modifica fatture', async () => {
+  const xml = (await xmlDi(1, CLI.it)).replace('<TipoDocumento>TD01</TipoDocumento>', '<TipoDocumento>TD04</TipoDocumento>');
+  await suAmbienteVuoto(async (b) => {
+    const r = await b.api('POST', '/api/import/fattura', file('nc.xml', xml));
+    assert.equal(r.stato, 400);
+    assert.match(r.corpo.errore, /Nota di credito/);
+    assert.equal((await b.api('GET', '/api/config/clienti/con-dati')).corpo.length, 0);
+  });
+});
+
+test('reimport di una fattura inviata dall\'app: invii invariati, non diventa storica (quindi accettata)', async () => {
+  const percorso = `/api/invoice/${ANNO}/1/${CLI.rivalsa}`;
+  const prima = (await amb.api('GET', percorso)).corpo;
+  assert.ok(prima.invii.length);
+  assert.ok(!prima.importataDaStorico);
+  const fd = file('scartata.xml', await xmlDi(1, CLI.rivalsa));
+  fd.append('clienteId', CLI.rivalsa);
+  assert.equal((await amb.api('POST', '/api/import/fattura', fd)).stato, 200);
+  const dopo = (await amb.api('GET', percorso)).corpo;
+  assert.deepEqual(dopo.invii, prima.invii);
+  assert.equal(dopo.importataDaStorico, prima.importataDaStorico);
+});
+
+test('storico con numeri composti: l\'emissione continua dal progressivo e il registro resta integro', async () => {
+  const xml = await xmlDi(1, CLI.it);
+  await suAmbienteVuoto(async (b) => {
+    for (const [anno, mese, numero] of [[2024, 1, '29/2024'], [2024, 2, '30/2024'], [2025, 1, '3/2025'], [2025, 2, '4/2025']]) {
+      const storico = xml.replace(/<Numero>[^<]*<\/Numero>/, `<Numero>${numero}</Numero>`).replace(/<Data>[\d-]+</, `<Data>${anno}-0${mese}-28<`);
+      assert.equal((await b.api('POST', '/api/import/fattura', file(`${anno}-${mese}.xml`, storico))).stato, 200);
+    }
+    const clienteId = (await b.api('GET', '/api/config')).corpo.clienti[0].id;
+    const emetti = (mese, corpo = {}) => b.api('POST', `/api/invoice/${ANNO}/${mese}/${clienteId}/genera`, { confermaSoglia: true, importo: 100, descrizione: 'Prova', ...corpo });
+    const r = await emetti(5);
+    assert.equal(r.stato, 200, r.testo.slice(0, 200));
+    assert.equal(r.corpo.numero, '5');
+    assert.equal((await emetti(6)).corpo.numero, '6');
+    const { readJson } = await import('../lib/jsonStore.js');
+    const registro = await readJson('numerazione.json');
+    assert.equal(registro.ultimoNumero, 6);
+    assert.deepEqual(Object.keys(registro.numeri), ['5', '6']);
+  });
+});
+
+test('numero inserito a mano: «12» è un doppione di uno storico «0012»; forme non intere rifiutate', async () => {
+  const xml = (await xmlDi(1, CLI.it)).replace(/<Numero>[^<]*<\/Numero>/, '<Numero>0012</Numero>');
+  await suAmbienteVuoto(async (b) => {
+    assert.equal((await b.api('POST', '/api/import/fattura', file('storica.xml', xml))).stato, 200);
+    const clienteId = (await b.api('GET', '/api/config')).corpo.clienti[0].id;
+    const emetti = (numero) => b.api('POST', `/api/invoice/${ANNO}/5/${clienteId}/genera`, { confermaSoglia: true, importo: 100, descrizione: 'Prova', numero });
+    const doppione = await emetti('12');
+    assert.equal(doppione.stato, 409);
+    assert.match(doppione.corpo.errore, /già usato/);
+    for (const numero of ['13.0', '13/2026', '0x0D']) assert.equal((await emetti(numero)).stato, 409, numero);
+    assert.equal((await emetti('13')).stato, 200);
+  });
+});
+
 test('import imprevisto: nessun file, file spazzatura, fattura ricevuta, doppio import', async () => {
   assert.equal((await amb.api('POST', '/api/import/fattura', new FormData())).stato, 400);
   assert.equal((await amb.api('POST', '/api/import/fattura', file('x.xml', 'non è xml'))).stato, 400);
@@ -137,4 +214,52 @@ test('impostazioni backup automatico: attivazione e disattivazione', async () =>
   assert.equal(on.corpo.abilitato, true);
   const off = await amb.api('PUT', '/api/backup/impostazioni', { abilitato: false });
   assert.equal(off.corpo.abilitato, false);
+});
+
+test('import fattura con più righe: l\'imponibile è la somma di tutte le righe', async () => {
+  const xml = await xmlDi(1, CLI.it);
+  const [riga] = xml.match(/<DettaglioLinee>[\s\S]*?<\/DettaglioLinee>/);
+  const totale = Number(riga.match(/<PrezzoTotale>([^<]+)</)[1]);
+  await suAmbienteVuoto(async (b) => {
+    const r = await b.api('POST', '/api/import/fattura', file('IT01234567890_DUE.xml', xml.replace(riga, riga + riga)));
+    assert.equal(r.stato, 200, r.testo.slice(0, 200));
+    const f = (await b.api('GET', `/api/invoice/${ANNO}/1/${r.corpo.clienteId}`)).corpo;
+    assert.equal(f.imponibile, Number((totale * 2).toFixed(2)));
+  });
+});
+
+test('cliente PA creato dall\'import XML: emissione rifiutata senza consumare numeri, XML fermato', async () => {
+  const originale = await xmlDi(1, CLI.it);
+  const [cessionario] = originale.match(/<CessionarioCommittente>[\s\S]*?<\/CessionarioCommittente>/);
+  const xml = originale
+    .replace(cessionario, cessionario.replace(/<IdCodice>[^<]+<\/IdCodice>/, '<IdCodice>55555555555</IdCodice>'))
+    .replace(/<CodiceDestinatario>[^<]+</, '<CodiceDestinatario>UFABCD<');
+  await suAmbienteVuoto(async (b) => {
+    const r = await b.api('POST', '/api/import/fattura', file('IT01234567890_PA.xml', xml));
+    assert.equal(r.stato, 200, r.testo.slice(0, 200));
+    // /sequenza riporta solo le anomalie: il numero consumato si vede dal prossimo disponibile.
+    const { prossimoNumeroInSequenza } = await import('../services/invoiceService.js');
+    const prima = await prossimoNumeroInSequenza();
+    const g = await b.api('POST', `/api/invoice/${ANNO}/6/${r.corpo.clienteId}/genera`, { confermaSoglia: true, importo: 200, descrizione: 'Servizi' });
+    assert.equal(g.stato, 422, g.testo.slice(0, 200));
+    assert.match(g.corpo.errore, /Pubblica Amministrazione/);
+    const storica = `/api/invoice/${ANNO}/1/${r.corpo.clienteId}`;
+    const n = await b.api('POST', `${storica}/nota-credito`, { conferma: true });
+    assert.equal(n.stato, 422, n.testo.slice(0, 200));
+    assert.match(n.corpo.errore, /Pubblica Amministrazione/);
+    assert.equal((await b.api('GET', storica)).corpo.notaCredito ?? null, null);
+    assert.equal(await prossimoNumeroInSequenza(), prima, 'nessun numero consumato');
+    // Controprova: con il codice di un'azienda la stessa nota si emette e il numero avanza.
+    const { clienti } = (await b.api('GET', '/api/config')).corpo;
+    await b.api('PUT', '/api/config', { clienti: clienti.map((c) => (c.id === r.corpo.clienteId ? { ...c, codiceDestinatarioSdi: 'ABCDEFG' } : c)) });
+    const ok = await b.api('POST', `${storica}/nota-credito`, { conferma: true });
+    assert.equal(ok.stato, 200, ok.testo.slice(0, 200));
+    assert.notEqual(await prossimoNumeroInSequenza(), prima);
+    await b.api('PUT', '/api/config', { clienti });
+    assert.equal((await b.api('GET', `/api/invoice/${ANNO}/6/${r.corpo.clienteId}`)).stato, 404);
+    // La fattura storica importata (mese 1) non si può comunque riesportare in formato privato.
+    const x = await b.api('GET', `/api/invoice/${ANNO}/1/${r.corpo.clienteId}/xml`);
+    assert.equal(x.stato, 422, x.testo.slice(0, 200));
+    assert.match(x.corpo.dettagli.join(';'), /Pubblica Amministrazione/);
+  });
 });

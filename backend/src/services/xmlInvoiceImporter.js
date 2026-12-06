@@ -2,7 +2,10 @@
 // per popolare l'archivio locale (invoices/) con lo storico pregresso.
 import { XMLParser } from 'fast-xml-parser';
 
-const parser = new XMLParser({ removeNSPrefix: true, ignoreAttributes: true });
+// parseTagValue spento: numero fattura, progressivo, CAP e partita IVA sono testo (gli zeri contano);
+// gli importi si convertono dove vengono letti.
+const parser = new XMLParser({ removeNSPrefix: true, ignoreAttributes: true, parseTagValue: false });
+const NOTE_DI_CREDITO = new Set(['TD04', 'TD08']);
 
 // P.IVA senza prefisso IdPaese e con zeri iniziali reintegrati (11 cifre): alcuni XML storici
 // la riportano con spazi o "IT" incollato, altri la perdono come numero (es. "8364111008").
@@ -19,6 +22,29 @@ export function eFatturaRicevuta(contenutoXml, pivaOperatore) {
   return Boolean(operatore && cedente && operatore !== cedente);
 }
 
+// Reimport sullo stesso mese e cliente: la fattura salvata non va sostituita, o si perderebbero i dati
+// che esistono solo nell'app (incassi, nota di credito, scadenza, rivalsa, invii). Si aggiornano i campi
+// letti dall'XML, e solo se è lo stesso documento (stesso numero).
+export function unisciConEsistente(esistente, letta) {
+  if (!esistente) return letta;
+  // Gli import precedenti salvavano i numeri di sole cifre senza zeri iniziali («0012» come «12»).
+  const salvato = String(esistente.numero).trim();
+  if (salvato !== letta.numero && salvato !== String(Number(letta.numero))) {
+    throw new Error(`Per questo mese e cliente esiste già la fattura n. ${esistente.numero}: l'XML (n. ${letta.numero}) non la sostituisce`);
+  }
+  const unita = { ...esistente, ...letta, invii: esistente.invii?.length ? esistente.invii : letta.invii };
+  // L'XML porta ore e tariffa con due decimali: se è solo l'arrotondamento di quelle salvate, restano quelle.
+  for (const k of ['oreTotali', 'tariffaOraria']) {
+    if (esistente[k] != null && letta[k] != null && Number(esistente[k].toFixed?.(2)) === letta[k]) unita[k] = esistente[k];
+  }
+  // Fattura a importo manuale: l'XML la scrive come quantità 1 al prezzo dell'imponibile, che non sono ore.
+  if (esistente.oreTotali == null && letta.oreTotali === 1 && letta.tariffaOraria === letta.imponibile) {
+    unita.oreTotali = esistente.oreTotali;
+    unita.tariffaOraria = esistente.tariffaOraria;
+  }
+  return unita;
+}
+
 // Estrae i soli campi rilevanti per il nostro modello Invoice; il resto dell'XML
 // (dati fiscali di fornitore/cliente) resta nella config, non viene reimportato qui.
 export function importaFatturaDaXml(contenutoXml) {
@@ -29,9 +55,11 @@ export function importaFatturaDaXml(contenutoXml) {
   const header = fattura.FatturaElettronicaHeader;
   const corpo = Array.isArray(fattura.FatturaElettronicaBody) ? fattura.FatturaElettronicaBody[0] : fattura.FatturaElettronicaBody;
   const datiGenerali = corpo.DatiGenerali.DatiGeneraliDocumento;
-  const dettaglio = Array.isArray(corpo.DatiBeniServizi.DettaglioLinee)
-    ? corpo.DatiBeniServizi.DettaglioLinee[0]
-    : corpo.DatiBeniServizi.DettaglioLinee;
+  const linee = [corpo.DatiBeniServizi.DettaglioLinee].flat();
+  // Importata come fattura, una nota di credito diventerebbe un ricavo positivo.
+  if (NOTE_DI_CREDITO.has(datiGenerali.TipoDocumento)) {
+    throw Object.assign(new Error(`Nota di credito (${datiGenerali.TipoDocumento}): non importabile come fattura`), { codice: 'NOTA_CREDITO' });
+  }
 
   const data = String(datiGenerali.Data); // formato ISO YYYY-MM-DD nel tracciato FatturaPA
   const [anno, mese] = data.split('-').map(Number);
@@ -41,14 +69,23 @@ export function importaFatturaDaXml(contenutoXml) {
   // parseFloat tollera eventuali suffissi testuali residui (es. "60.00 (ORE)") in file storici.
   const numeroDa = valore => parseFloat(String(valore ?? '0').replace(',', '.')) || 0;
 
+  // Il modello ha una sola riga: con più righe l'imponibile è la loro somma, senza ore e tariffa
+  // (come le fatture a importo manuale: prezzi diversi non si possono mediare).
+  // Accanto ad altre righe, quelle N1 (escluse ex art. 15: rimborsi anticipati, bollo riaddebitato)
+  // non sono compensi; una fattura tutta N1 non viene azzerata.
+  const nonN1 = linee.filter((l) => l.Natura !== 'N1');
+  const compensi = nonN1.length ? nonN1 : linee;
+  const imponibile = Number(compensi.reduce((tot, l) => tot + (Number(l.PrezzoTotale) || 0), 0).toFixed(2));
+  const unaRiga = linee.length === 1;
+
   return {
     anno, mese,
     numero: String(datiGenerali.Numero),
     data,
-    descrizione: String(dettaglio.Descrizione || ''),
-    oreTotali: numeroDa(dettaglio.Quantita),
-    tariffaOraria: numeroDa(dettaglio.PrezzoUnitario),
-    imponibile: Number(dettaglio.PrezzoTotale) || 0,
+    descrizione: linee.map((l) => String(l.Descrizione || '')).filter(Boolean).join('; '),
+    oreTotali: unaRiga ? numeroDa(linee[0].Quantita) : null,
+    tariffaOraria: unaRiga ? numeroDa(linee[0].PrezzoUnitario) : null,
+    imponibile,
     bolloApplicabile: Boolean(datiGenerali.DatiBollo),
     bollo,
     nettoAPagare: Number(datiGenerali.ImportoTotaleDocumento) || 0,

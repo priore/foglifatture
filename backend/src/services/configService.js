@@ -124,6 +124,9 @@ const DEFAULT_CONFIG = {
   // Indirizzi BTC dell'operatore proposti come destinazione incasso.
   // Un indirizzo è pubblico ma collegato all'identità fiscale: resta solo in config.json (gitignored).
   walletBtc: [],
+  // Indirizzi di controparte etichettati dall'operatore: [{ indirizzo, etichetta, categoria: 'exchange'|'mio-wallet'|'persona' }].
+  // Servono a suggerire il tipo (acquisto, ricevuto, trasferimento…) nelle proposte di import BTC. Facoltativo.
+  indirizziNoti: [],
   // Import automatico transazioni BTC (FP-014). Disabilitato di default.
   importBtc: {
     abilitato: false,
@@ -132,6 +135,9 @@ const DEFAULT_CONFIG = {
     urlPrimario: 'https://mempool.space/api',
     urlFallback: 'https://blockstream.info/api',
     avvisoPrivacyAccettato: false,
+    // Opt-in separato: invia a cryptolabel.io le controparti delle nuove transazioni per riconoscere gli exchange.
+    etichetteEsterneAbilitate: false,
+    etichetteEsterneAvviso: false,
   },
   metodoPlusvalenze: 'lifo', // unico metodo supportato (Circ. AdE 30/E §3.2.1)
 };
@@ -216,6 +222,7 @@ export async function getConfig() {
       ai: fondiSezione(DEFAULT_CONFIG.ai, config.ai),
       mcp: fondiSezione(DEFAULT_CONFIG.mcp, config.mcp),
       importBtc: fondiSezione(DEFAULT_CONFIG.importBtc, config.importBtc),
+      indirizziNoti: config.indirizziNoti ?? [],
     }
     : { ...DEFAULT_CONFIG, clienti: fondiClienti([]) };
 
@@ -268,7 +275,7 @@ export async function getConfigSicura() {
 // congruità. Riga di difesa server-side indipendente dal client, non duplicazione superflua.
 const REGEX_PIVA = /^\d{11}$/;
 const REGEX_CF_PERSONA_FISICA = /^[A-Za-z]{6}\d{2}[A-Za-z]\d{2}[A-Za-z]\d{3}[A-Za-z]$/;
-const REGEX_CODICE_SDI = /^[A-Za-z0-9]{7}$/;
+const REGEX_CODICE_SDI = /^[A-Za-z0-9]{6,7}$/; // 6 = ufficio PA: salvabile, l'XML resta bloccato
 const REGEX_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function campoValido(valore, regex) {
@@ -297,7 +304,7 @@ export function validaConfig(partialConfig) {
       piva(`cliente[${etichetta}]`, c);
       if (c.codiceDestinatarioSdi !== undefined
         && !campoValido(c.codiceDestinatarioSdi, REGEX_CODICE_SDI)) {
-        errori.push(`cliente[${etichetta}]: Codice destinatario SDI deve essere di 7 caratteri alfanumerici`);
+        errori.push(`cliente[${etichetta}]: Codice destinatario SDI deve essere di 6 o 7 caratteri alfanumerici`);
       }
       if (!c.id || idVisti.has(c.id)) {
         errori.push(`cliente[${etichetta}]: ogni cliente deve avere un id univoco`);
@@ -475,11 +482,13 @@ export async function applicaPercorsoDatiAllAvvio() {
 // Apre un archivio già presente (per esempio creato da un altro dispositivo) senza spostare né
 // copiare nulla: valido se la cartella contiene un config.json con il fornitore. I dati attuali
 // restano dove sono, intatti. Mai una fusione.
-export async function apriArchivioEsistente(percorso) {
+// `copiaCloud`: la copia locale di un archivio cloud la crea l'app, e su un'installazione mai configurata non ha ancora
+// il fornitore; il controllo vale per le cartelle indicate dall'utente.
+export async function apriArchivioEsistente(percorso, { copiaCloud = false } = {}) {
   const percorsoAssoluto = path.resolve(percorso || '');
   if (percorsoAssoluto === DATA_DIR) throw new Error('Il percorso indicato è già quello attuale');
   const config = await leggiConRiprova(path.join(percorsoAssoluto, 'config.json')).then((b) => JSON.parse(b.toString('utf-8')), () => null);
-  if (!config?.fornitore) {
+  if (!config || (!copiaCloud && !config.fornitore)) {
     throw new Error('La cartella scelta non contiene un archivio valido (manca config.json con i dati del fornitore)');
   }
   await scriviPuntatore(percorsoAssoluto);

@@ -91,3 +91,23 @@ test('elenco mesi disponibili riflette i timesheet salvati', async () => {
   assert.ok(lista.some((t) => t.anno === 2026 && t.mese === 3 && t.clienteId === CLI.it));
   assert.deepEqual(lista.map((t) => t.chiave), [...lista.map((t) => t.chiave)].sort());
 });
+
+test('parametri sbagliati (anno, mese, cliente con ../): 400 e nessun file scritto fuori posto', async () => {
+  const { readdir } = await import('node:fs/promises');
+  const prima = (await readdir(amb.dati, { recursive: true })).sort();
+  const primaRadice = (await readdir(amb.radice)).sort(); // la cartella sopra i dati: qui finirebbe una scrittura fuori posto
+  const giorni = [{ giorno: 1 }];
+  for (const p of ['abc/3/x', '2026/13/x', '2026/0/x', '99999/3/x', '2026/3/..%2F..%2F..%2Fescape', '2026/3/..%2Fdentro', '2026/3/a%2Fb']) {
+    assert.equal((await amb.api('PUT', `/api/timesheet/${p}`, { giorni })).stato, 400, `PUT ${p}`);
+    assert.equal((await amb.api('GET', `/api/timesheet/${p}`)).stato, 400, `GET ${p}`);
+  }
+  assert.deepEqual((await readdir(amb.dati, { recursive: true })).sort(), prima);
+  assert.deepEqual((await readdir(amb.radice)).sort(), primaRadice);
+});
+
+test('jsonStore: nessuna chiave risolve fuori dalla cartella dati (difesa in profondità)', async () => {
+  const { readJson, writeJson } = await import('../lib/jsonStore.js');
+  await assert.rejects(readJson('../fuori.json'), { status: 400 });
+  await assert.rejects(writeJson('timesheets/../../fuori.json', {}), { status: 400 });
+  await assert.rejects(readJson('invoices/2026-03-../../../../x.json'), { status: 400 });
+});

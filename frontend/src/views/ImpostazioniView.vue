@@ -90,9 +90,9 @@ onBeforeRouteUpdate(async (to, from, next) => {
     </div>
 
     <div class="card card-passo">
-      <div class="card-head"><h2><span class="wizard-nav">Passo {{ passoAttivo + 1 }} — </span>{{ PASSI[passoAttivo] }}</h2></div>
+      <div class="card-head"><h2>{{ PASSI[passoAttivo] }}</h2></div>
       <div class="card-body">
-        <StepFornitore v-if="PASSI[passoAttivo] === 'Fornitore'" v-model="config.fornitore" :forfettario="config.forfettario" :fatturazione="config.fatturazione" :wallet-btc="config.walletBtc" :import-btc="config.importBtc" />
+        <StepFornitore v-if="PASSI[passoAttivo] === 'Fornitore'" v-model="config.fornitore" :forfettario="config.forfettario" :fatturazione="config.fatturazione" :wallet-btc="config.walletBtc" :indirizzi-noti="config.indirizziNoti" :import-btc="config.importBtc" />
         <StepPec v-else-if="PASSI[passoAttivo] === 'PEC'" v-model="config.pec" :sdi="config.sdi" />
         <StepPercorsoDati v-else-if="PASSI[passoAttivo] === 'Percorso dati'" ref="passoRef" v-model="config.dati" />
         <StepBackup v-else-if="PASSI[passoAttivo] === 'Backup Automatico'" v-model="config.backup" />

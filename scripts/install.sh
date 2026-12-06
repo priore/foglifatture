@@ -95,6 +95,12 @@ fi
 
 mkdir -p "$LOG_DIR"
 
+# Launcher con nome leggibile: è quello che macOS mostra in "Elementi login e estensioni" (altrimenti "node").
+LAUNCHER="$HOME/.local/libexec/launch-items/FogliFatture-Backend"
+mkdir -p "$(dirname "$LAUNCHER")"
+printf '#!/bin/sh\nexec %q %q "$@"\n' "$NODE_BIN" "$PROJECT_DIR/backend/src/server.js" > "$LAUNCHER"
+chmod 755 "$LAUNCHER"
+
 cat > "$PLIST_PATH" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -104,8 +110,7 @@ cat > "$PLIST_PATH" <<EOF
   <string>$LABEL</string>
   <key>ProgramArguments</key>
   <array>
-    <string>$NODE_BIN</string>
-    <string>$PROJECT_DIR/backend/src/server.js</string>
+    <string>$LAUNCHER</string>
   </array>
   <key>WorkingDirectory</key>
   <string>$PROJECT_DIR/backend</string>

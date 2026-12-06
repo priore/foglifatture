@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { eseguiCli } from './aiRouterService.js';
 
 // Test unitari per la logica di classificazione errori e parsing output CLI del router AI.
 // I provider reali non vengono chiamati: si testano solo le funzioni pure esportabili
@@ -105,5 +107,23 @@ describe('chiamaAI routing', () => {
   it('nessun provider: errore con messaggio configurazione', async () => {
     const router = buildRouter([]);
     await assert.rejects(() => router('test'), /Nessun provider AI configurato/);
+  });
+});
+
+describe('sandbox dei test', () => {
+  it('il router reale non chiama nessun provider sotto il test runner', async () => {
+    const { chiamaAI } = await import('./aiRouterService.js');
+    await assert.rejects(chiamaAI('prova'), /AI disattivata nei test/);
+  });
+});
+
+describe('cartella di lavoro delle CLI', () => {
+  it('parte in una cartella vuota diversa da quella del backend, poi rimossa', async () => {
+    const out = await eseguiCli(process.execPath, ['-e', 'console.log(JSON.stringify([process.cwd(), require("node:fs").readdirSync(".")]))']);
+    const [cartella, contenuto] = JSON.parse(out);
+    assert.notEqual(cartella, process.cwd());
+    assert.match(cartella, /foglifatture-ai-/);
+    assert.deepEqual(contenuto, []);
+    assert.equal(existsSync(cartella), false);
   });
 });

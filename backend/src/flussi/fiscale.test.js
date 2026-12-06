@@ -151,6 +151,34 @@ test('BTC import da file: proposte create, confermate, scartate, ripristinate; i
   assert.equal((await amb.api('POST', `${F}/btc/import/proposte/inesistente/conferma`, {})).stato, 400);
 });
 
+test('BTC import da file fino al movimento: origine tracciata, doppio clic su «Conferma» crea un solo movimento', async () => {
+  const tx = '7'.repeat(64);
+  const fd = new FormData();
+  fd.append('file', new Blob([`transaction_hash,label,confirmations,value,timestamp\n${tx},,10,0.003,${ANNO}-04-15 10:00`]), 'wallet-aprile.csv');
+  fd.append('formato', 'auto');
+  assert.equal((await amb.api('POST', `${F}/btc/import/file`, fd)).stato, 200);
+  const p = (await get('/btc/import')).corpo.proposte.find((x) => x.txid === tx);
+  assert.match(p.idImport, /^IMP-F-/);
+  assert.equal(p.origine.nomeFile, 'wallet-aprile.csv');
+  const prima = (await get('/btc/movimenti')).corpo.ingressi.length;
+  const esiti = await Promise.all([1, 2].map(() => amb.api('POST', `${F}/btc/import/proposte/${p.id}/conferma`, { tipo: 'acquisto', costoEur: 150 })));
+  assert.deepEqual(esiti.map((e) => e.stato).sort(), [200, 400], esiti.map((e) => e.testo.slice(0, 100)).join(' | '));
+  assert.match(esiti.find((e) => e.stato === 400).corpo.errore, /già confermata/);
+  const ingressi = (await get('/btc/movimenti')).corpo.ingressi;
+  assert.equal(ingressi.length, prima + 1);
+  const m = ingressi.find((x) => x.txid === tx);
+  assert.equal(m.idImport, p.idImport);
+  assert.deepEqual([m.origine.fonte, m.origine.nomeFile, m.origine.riga], ['import-file', 'wallet-aprile.csv', 1]);
+  assert.ok(m.creatoIl);
+});
+
+test('BTC movimento di un anno senza calcolo cripto: avviso che le cifre di quell\'anno non cambiano', async () => {
+  const r = await amb.api('POST', `${F}/btc/movimenti/ingresso`, { tipo: 'acquisto', data: '2024-05-10', satoshi: 10_000, costoEur: 5 });
+  assert.equal(r.stato, 201);
+  assert.match(r.corpo.avvisi[0], /^Movimento del 2024: il registro non calcola plusvalenze e IVCA del 2024/);
+  assert.equal((await amb.api('POST', `${F}/btc/movimenti/ingresso`, { tipo: 'acquisto', data: '2024-05-10', satoshi: 10_000, costoEur: 5, origine: { fonte: 'inventata' } })).stato, 400);
+});
+
 test('BTC import imprevisto: senza file, controllo con wallet/avviso mancanti', async () => {
   assert.equal((await amb.api('POST', `${F}/btc/import/file`, new FormData())).stato, 400);
   assert.equal((await amb.api('POST', `${F}/btc/import/controlla`, {})).stato, 400, 'nessuna chiamata di rete senza avviso privacy accettato');

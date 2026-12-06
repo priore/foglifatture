@@ -6,6 +6,56 @@ Formato basato su [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/).
 
 ## [Unreleased]
 
+## [1.15.0] - 2026-12-06
+
+### Added
+- Bitcoin: nell'import dalla blockchain puoi ricordare un indirizzo come exchange, wallet proprio o persona; le transazioni con quell'indirizzo ricevono in automatico il tipo suggerito (acquisto, trasferimento, ricevuto) e l'etichetta
+- Bitcoin: nella conferma di una transazione importata compare l'indirizzo della controparte (mascherato) e una spiegazione di cosa significano exchange, wallet proprio e persona
+- Bitcoin: nella conferma di una transazione importata il costo o ricavo in euro è precompilato con il prezzo BTC/EUR del minuto della transazione (o la chiusura del giorno se manca l'orario), con la fonte indicata e sempre modificabile a mano
+- Bitcoin: toccando un movimento del registro si apre il dettaglio a schede (origine, valori, wallet, indirizzo e TXID con copia, note)
+- Bitcoin: l'import stima il tipo dai dati della transazione (mining dalle coinbase, probabile acquisto per i prelievi a molti destinatari) e ogni transazione ha il link ai dettagli su blockchain.com
+- Bitcoin: riconoscimento automatico degli exchange tra le controparti, facoltativo e disattivato di default, con avviso privacy dedicato: l'indirizzo della controparte viene inviato a cryptolabel.io e il risultato resta salvato sul computer
+
+### Changed
+- Le liste di scelta possono mostrare sotto ogni voce una breve descrizione; la usa «Ricorda indirizzo come» nell'import Bitcoin
+- Installazione su macOS: in «Elementi login e estensioni» il servizio compare come «FogliFatture-Backend» invece di «node» (per le installazioni esistenti serve rieseguire lo script di installazione)
+- Bitcoin: nell'import dalla blockchain ogni transazione mostra lo stato «ricevuto» o «inviato» e l'indirizzo di provenienza o di destinazione, anche per le proposte già salvate
+- Bitcoin: per un movimento di un anno prima del 2026 l'avviso spiega che il registro non calcola quell'anno e che i BTC non spesi restano nel saldo degli anni successivi, invece di dire che le cifre dichiarate potrebbero cambiare
+
+### Fixed
+- macOS: con i dati su Dropbox o OneDrive con file «solo online», il servizio in background non resta più in «Errore interno del server» (dashboard, fatture, numerazione, backup, ricevute SDI): i file mancanti vengono scaricati automaticamente alla prima lettura
+- Un anno non valido nell'indirizzo (per esempio «abc») non blocca più il server: le rotte fiscali rispondono con un errore chiaro; le richieste senza corpo o con JSON non valido non danno più «Errore interno del server»
+- Sicurezza: fatture e timesheet rifiutano anno, mese o cliente non validi nell'indirizzo (prima un cliente con «../» poteva leggere o scrivere file fuori dalla cartella dati, comprese le impostazioni, o creare file spurii); anche gli indirizzi con caratteri malformati rispondono con errore chiaro
+- Import XML: reimportando una fattura già presente restano incassi, nota di credito, scadenza di pagamento e invii; un XML con un altro numero per lo stesso mese e cliente viene rifiutato invece di sostituire la fattura
+- Pagamenti da CSV: un doppio clic su «Conferma» non registra più due volte lo stesso incasso
+- Bitcoin: nell'import da file una virgoletta spaiata non unisce più due righe
+- AI: gli strumenti da riga di comando usati come provider partono in una cartella vuota e non in quella del programma
+- AI: gli strumenti da riga di comando non ricevono più il segreto di sessione e le chiavi API configurate nell'app
+- Numerazione: con fatture importate dallo storico con numeri come «12/2025» l'emissione non si blocca più; la sequenza continua dal progressivo (13)
+- Import XML: le note di credito (TD04, TD08) non vengono più importate come fatture, anche dagli archivi ZIP
+- Import XML: numero fattura, progressivo di invio, CAP e partita IVA restano come scritti nel file, zeri iniziali compresi
+- Import XML: reimportare una fattura inviata dall'app non la segna più come accettata; resta l'esito reale dell'invio
+- Pagamenti da CSV: una fattura è già selezionata solo se è l'unica con residuo uguale all'importo, e per un solo movimento; agli altri resta selezionabile in fondo all'elenco
+- Pagamenti da CSV: gli incassi con causale che inizia con «Saldo» (per esempio «Saldo fattura n. 12») non vengono più ignorati; si saltano solo le righe di saldo del conto
+- Pagamenti da CSV: gli importi con il punto decimale (1234.56) non vengono più letti cento volte più grandi
+- Pagamenti da CSV: i file separati da virgola e i testi tra virgolette che contengono il separatore vengono letti correttamente
+- Clienti: un Codice Destinatario di 6 caratteri (Pubblica Amministrazione), per esempio arrivato da un import XML, non blocca più il salvataggio dell'anagrafica
+- Import XML: per le fatture con più righe l'imponibile è la somma delle righe, non più solo la prima (escluse quelle con Natura N1)
+- Clienti della Pubblica Amministrazione: con un Codice Destinatario di 6 caratteri emissione di fatture e note di credito, XML e invio vengono fermati con un messaggio, perché il formato per la PA non è supportato
+- Finestre di conferma: premendo Esc si chiude solo la conferma, non più anche il modulo che sta sotto
+- Archivio cloud: due conflitti sullo stesso file a brevissima distanza non sovrascrivono più la copia di sicurezza in «conflitti»
+- Archivio cloud: un singolo accesso rifiutato dal provider o una richiesta respinta come incompleta non scollegano più subito l'account; l'app riprova, anche all'avvio se risulta scollegato, e chiede di ricollegare solo se il rifiuto si ripete
+- Archivio cloud: ricollegando l'account viene rifiutato un account diverso da quello dell'archivio, per non mescolare dati e numerazione (per gli archivi collegati prima di questa versione, dopo la prima sincronizzazione riuscita)
+- Archivio cloud: se l'apertura dell'archivio non riesce, non risulta più attivo a metà
+- Archivio cloud: su un'installazione nuova, senza i dati del fornitore, «Carica i miei dati» e «Apri archivio trovato» non falliscono più
+- Fattura con valuta estera: «Rigenera fattura» mantiene valuta e cambio già salvati, e cambiando la data della fattura il cambio viene ripreso per il nuovo giorno
+- Fattura XML con valuta estera: la divisa resta EUR, come gli importi, e il corrispettivo nella valuta scelta compare nella causale con cambio, data e fonte; il campo in Fattura si chiama ora «Controvalore in valuta estera»
+- Fattura XML: con rivalsa INPS l'importo da pagare in «Dati pagamento» comprende la rivalsa, come il totale del documento e il QR del PDF
+- Dashboard: nella card «Fatture da incassare» la colonna «Data incasso» non viene più tagliata
+- Cronologia PEC: l'esito SDI (accettata/scartata, data e motivo dello scarto) viene scritto nella fattura dal primo dispositivo che riceve la ricevuta e letto dagli altri; se manca, le ricevute già lette dalla casella vengono recuperate, invece di restare «in attesa»
+- Bitcoin: un doppio clic su «Conferma» di una transazione importata non crea più due movimenti uguali
+- Bitcoin: il controllo automatico delle transazioni non perde più quelle nuove quando tra due controlli ne arrivano più di 25 (legge fino a 4 pagine, fermandosi alla prima già nota)
+
 ## [1.14.0] - 2026-11-11
 
 ### Added

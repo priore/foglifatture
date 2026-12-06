@@ -28,10 +28,18 @@ const percorsoUrl = (p) => p.split('/').map(encodeURIComponent).join('/');
 
 // `http` e `token` si iniettano: nei test un fetch finto, in produzione il fetch globale e il rinnovo dei token.
 async function chiama(http, token, url, init = {}, { ammessi = [] } = {}) {
-  const headers = { ...(init.headers ?? {}) };
-  if (token) headers.Authorization = `Bearer ${await token()}`;
-  const res = await http(url, { ...init, headers });
-  if (res.status === 401) throw new NonAutorizzato('Accesso al provider scaduto o revocato');
+  const invia = async (rinnova) => {
+    const headers = { ...(init.headers ?? {}) };
+    if (token) headers.Authorization = `Bearer ${await token({ rinnova })}`;
+    return http(url, { ...init, headers });
+  };
+  let res = await invia(false);
+  // Un 401 può essere solo un access token scaduto in anticipo: si rinnova e si riprova una volta, poi è revoca.
+  // Senza token (URL di upload già autorizzato) un 401 è un errore come gli altri.
+  if (res.status === 401 && token) {
+    res = await invia(true);
+    if (res.status === 401) throw new NonAutorizzato('Accesso al provider scaduto o revocato');
+  }
   if (!res.ok && !ammessi.includes(res.status)) {
     throw new ErroreCloud(`${init.method ?? 'GET'} ${url.split('?')[0]}: ${res.status} ${(await res.text()).slice(0, 200)}`, res.status);
   }
@@ -42,11 +50,12 @@ async function scambioToken(http, url, campi) {
   const res = await http(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form(campi) });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) {
-    // Un refresh token rifiutato come «parametri non validi» (Dropbox con un token salvato da un'altra build o app) equivale a revocato: si ricollega.
-    if (json.error === 'invalid_grant' || (campi.grant_type === 'refresh_token' && json.error === 'invalid_request')) throw new NonAutorizzato('Autorizzazione revocata o scaduta');
+    // Solo `invalid_grant` è una revoca: `invalid_request` è una richiesta incompleta (es. client_id mancante), non scollega.
+    if (json.error === 'invalid_grant') throw new NonAutorizzato('Autorizzazione revocata o scaduta');
     throw new ErroreCloud(`Token: ${json.error_description ?? json.error ?? res.status}`, res.status);
   }
-  return { accessToken: json.access_token, refreshToken: json.refresh_token, scadenzaMs: Date.now() + (json.expires_in ?? 3600) * 1000 };
+  // `account_id` lo manda solo Dropbox; per gli altri c'è `identita()`.
+  return { accessToken: json.access_token, refreshToken: json.refresh_token, account: json.account_id, scadenzaMs: Date.now() + (json.expires_in ?? 3600) * 1000 };
 }
 
 // ---- Dropbox: app «App folder», scrittura condizionale con `rev` ----
@@ -60,6 +69,8 @@ function dropbox({ clientId, http, token }) {
 
   return {
     nome: 'dropbox',
+    // Stesso `account_id` della risposta del login: serve per gli stati salvati senza account.
+    identita: async () => (await (await rpc('users/get_current_account', null)).json()).account_id,
     urlAutorizzazione: ({ redirectUri, challenge, state }) => `https://www.dropbox.com/oauth2/authorize?${form({
       client_id: clientId, response_type: 'code', code_challenge: challenge, code_challenge_method: 'S256',
       token_access_type: 'offline', state, redirect_uri: redirectUri,
@@ -127,6 +138,12 @@ function onedrive({ clientId, http, token }) {
 
   return {
     nome: 'onedrive',
+    // Si legge con il solo permesso sulla cartella dell'app. Il drive è dell'account e non cambia se la cartella viene
+    // ricreata; l'ID della cartella è il ripiego. OneDrive personale non è costante con le maiuscole.
+    identita: async () => {
+      const radice = await json(await chiama(http, token, BASE));
+      return (radice.parentReference?.driveId ?? radice.id)?.toLowerCase() ?? null;
+    },
     urlAutorizzazione: ({ redirectUri, challenge, state }) => `${AUTH}/authorize?${form({
       client_id: clientId, response_type: 'code', redirect_uri: redirectUri, response_mode: 'query', scope: SCOPE,
       code_challenge: challenge, code_challenge_method: 'S256', state,
@@ -229,6 +246,7 @@ function gdrive({ clientId, clientSecret, http, token, nomeCartella = 'FogliFatt
 
   return {
     nome: 'google',
+    identita: async () => (await json(await chiama(http, token, `${API}/about?fields=user(permissionId)`))).user?.permissionId,
     urlAutorizzazione: ({ redirectUri, challenge, state }) => `${AUTH}?${form({
       client_id: clientId, response_type: 'code', redirect_uri: redirectUri, scope: SCOPE, access_type: 'offline', prompt: 'consent',
       code_challenge: challenge, code_challenge_method: 'S256', state,

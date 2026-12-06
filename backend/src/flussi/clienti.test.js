@@ -110,3 +110,12 @@ test('imprevisto: payload malformato non corrompe la configurazione', async () =
   }
   assert.deepEqual((await leggi()).clienti, prima.clienti);
 });
+
+test('cliente PA (codice di 6 caratteri): si salva e non blocca le modifiche agli altri; 5 caratteri rifiutati', async () => {
+  const originali = (await leggi()).clienti;
+  const con = (codice, tariffa) => salvaClienti(originali.map((c, i) => (i === 0 ? { ...c, codiceDestinatarioSdi: codice } : { ...c, tariffaOraria: tariffa })));
+  assert.equal((await con('UFABCD', 55)).stato, 200);
+  assert.equal((await con('UFABCD', 56)).stato, 200);
+  assert.equal((await con('UFABC', 57)).stato, 400);
+  assert.equal((await salvaClienti(originali)).stato, 200);
+});

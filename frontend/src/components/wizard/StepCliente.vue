@@ -63,7 +63,8 @@ async function aiutamiCapire7Septies() {
       <label>Codice destinatario SDI</label>
       <input v-if="!clienteEstero" v-model="modelValue.codiceDestinatarioSdi" :class="{ 'campo-non-valido': !codiceSdiOk }" placeholder="7 caratteri, es. 0000000">
       <input v-else value="XXXXXXX" disabled>
-      <small v-if="!codiceSdiOk" class="nota-errore">Deve essere di 7 caratteri alfanumerici.</small>
+      <small v-if="!codiceSdiOk" class="nota-errore">Deve essere di 7 caratteri alfanumerici (6 per la Pubblica Amministrazione).</small>
+      <small v-if="!clienteEstero && modelValue.codiceDestinatarioSdi?.trim().length === 6" class="note-legal">Codice di un ufficio della Pubblica Amministrazione: il formato fattura PA non è supportato, emissione, XML e invio restano bloccati.</small>
       <small v-if="clienteEstero" class="note-legal" style="margin-top:4px">Per clienti esteri il codice destinatario è XXXXXXX (specifiche FatturaPA 1.9.1).</small>
     </div>
 

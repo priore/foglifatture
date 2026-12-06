@@ -49,3 +49,6 @@ backend/.cloud/
 
 # Python
 __pycache__/
+
+# Log del backend avviato con nohup
+nohup.out

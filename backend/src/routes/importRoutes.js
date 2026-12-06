@@ -2,20 +2,21 @@
 // Upload via multipart/form-data, file tenuto solo in memoria (nessun file temporaneo su disco).
 import { Router } from 'express';
 import multer from 'multer';
+import { validaParametriChiave } from '../lib/parametriPercorso.js';
 import { XMLParser } from 'fast-xml-parser';
 import { access, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { importaTimesheetDaXls, estraiAnnoMeseDaNomeFile } from '../services/xlsTimesheetImporter.js';
-import { importaFatturaDaXml, eFatturaRicevuta, normalizzaPiva } from '../services/xmlInvoiceImporter.js';
+import { importaFatturaDaXml, eFatturaRicevuta, normalizzaPiva, unisciConEsistente } from '../services/xmlInvoiceImporter.js';
 import { analizzaZip, segnalaNumeriDuplicati } from '../services/importZipService.js';
 import { archiviaRicevuta } from '../services/sdiRicevuteService.js';
 import { saveTimesheet } from '../services/timesheetService.js';
-import { saveInvoice, numeriInUso } from '../services/invoiceService.js';
+import { getInvoice, saveInvoice, numeriInUso } from '../services/invoiceService.js';
 import { getConfig, saveConfig } from '../services/configService.js';
 import { logger } from '../lib/logger.js';
 import { randomUUID } from 'node:crypto';
 
-const xmlParser = new XMLParser({ removeNSPrefix: true, ignoreAttributes: true });
+const xmlParser = new XMLParser({ removeNSPrefix: true, ignoreAttributes: true, parseTagValue: false });
 
 // Estrae dall'header XML l'intera anagrafica CessionarioCommittente (il "cliente" per
 // questa app, che emette fatture: vedi CedentePrestatore = fornitore in fatturaPaXmlGenerator.js).
@@ -59,6 +60,7 @@ function risolviClienteIdDaXml(contenutoXml, clienti) {
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
 
 export const importRoutes = Router();
+validaParametriChiave(importRoutes);
 
 // Importa un timesheet storico: anno/mese in URL sono usati come fallback se il file
 // non riporta etichette "Anno:"/"Mese:" leggibili (l'xls ha sempre la precedenza).
@@ -111,13 +113,13 @@ async function fileEsiste(percorso) {
 // la fattura e archivia il file. Condivisa tra rotta singola e rotta batch.
 async function importaUnaFatturaXml(buffer, originalname, clienteIdRichiesto) {
   const contenutoXml = buffer.toString('utf-8');
-  const invoice = importaFatturaDaXml(contenutoXml);
+  const letta = importaFatturaDaXml(contenutoXml);
   let config = await getConfig();
   // Una fattura ricevuta (cedente diverso dall'operatore) non va mai importata come emessa.
   if (eFatturaRicevuta(contenutoXml, config.fornitore?.partitaIva)) {
     throw new Error('Fattura ricevuta: il cedente non è l\'operatore, non è una fattura emessa');
   }
-  if (!invoice.anno || !invoice.mese) {
+  if (!letta.anno || !letta.mese) {
     throw new Error('Impossibile determinare anno/mese dal campo Data della fattura');
   }
 
@@ -150,11 +152,14 @@ async function importaUnaFatturaXml(buffer, originalname, clienteIdRichiesto) {
     clienteId = nuovoCliente.id;
     logger.info(`Creato nuovo cliente da import XML: ${nuovoCliente.denominazione} (p.iva ${nuovoCliente.partitaIva})`);
   }
+  const esistente = await getInvoice(letta.anno, letta.mese, clienteId);
+  const invoice = unisciConEsistente(esistente, letta);
   invoice.clienteId = clienteId;
   // Un XML FatturaPA esiste solo se è già stato realmente trasmesso allo SDI: il
   // documento originale non va più toccato, anche se qui invii[] resta vuoto perché
   // l'invio non è mai passato da questa app (vedi statoSdiFattura in sdiRicevuteService.js).
-  invoice.importataDaStorico = true;
+  // Se la fattura ha già invii registrati dall'app, vale il loro esito reale (anche scartata o in attesa).
+  if (!esistente?.invii?.length) invoice.importataDaStorico = true;
   await saveInvoice(invoice.anno, invoice.mese, clienteId, invoice);
 
   const percorsoArchivio = config.sdi.percorsoArchivio;

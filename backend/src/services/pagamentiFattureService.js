@@ -8,6 +8,7 @@
 // mai stato visto prima.
 import { createHash } from 'node:crypto';
 import { readJson, writeJson } from '../lib/jsonStore.js';
+import { parseCsv } from '../lib/csv.js';
 import {
   leggiGroqApiKey, leggiGroqModello, salvaGroqModello,
   leggiClaudeApiKey, leggiClaudeModello, salvaClaudeModello, leggiClaudeWorkspaceId,
@@ -17,31 +18,14 @@ import { listMesiFatturati, getInvoice, saveInvoice, arricchisciStatoPagamento }
 
 const FILE_MAPPING = 'pagamentiMappingColonne.json';
 
-function firmaIntestazioni(intestazioni) {
+export function firmaIntestazioni(intestazioni) {
   const normalizzate = intestazioni.map((i) => String(i).trim().toLowerCase()).join('|');
   return createHash('sha256').update(normalizzate).digest('hex');
 }
 
-function rilevaSeparatore(primaRiga) {
-  const candidati = ['\t', ';'];
-  let migliore = ';';
-  let maxConteggio = 0;
-  for (const sep of candidati) {
-    const conteggio = primaRiga.split(sep).length;
-    if (conteggio > maxConteggio) {
-      maxConteggio = conteggio;
-      migliore = sep;
-    }
-  }
-  return migliore;
-}
-
-function parseCsv(testo) {
-  const righe = testo.split(/\r?\n/).filter((r) => r.trim() !== '');
-  if (righe.length === 0) return [];
-  const separatore = rilevaSeparatore(righe[0]);
-  return righe.map((riga) => riga.split(separatore).map((cella) => cella.trim().replace(/^"|"$/g, '')));
-}
+// Estratto conto: un movimento per riga.
+const righeBanca = (testo) => parseCsv(testo, { multiriga: false });
+export const intestazioniCsv = (testo) => righeBanca(testo)[0] ?? [];
 
 function promptMapping(intestazioni) {
   return `Queste sono le intestazioni colonna di un file CSV esportato da un home banking italiano:
@@ -122,10 +106,17 @@ export async function verificaESalvaModelloClaude(modello) {
 
 // Riusa il mapping già salvato per la stessa intestazione; solo se mai vista chiama Gemini
 // e salva il risultato per i prossimi import con lo stesso layout file.
-export async function rilevaMappingColonne(intestazioni) {
+export async function rilevaMappingColonne(intestazioni, rigaIntestazione) {
   const firma = firmaIntestazioni(intestazioni);
   const salvati = await readJson(FILE_MAPPING, {});
   if (salvati[firma]) return salvati[firma];
+  // Mappature salvate quando l'intestazione era divisa solo sulle virgole: valgono solo se ogni indice
+  // esiste tra le colonne lette ora, altrimenti si richiede una mappatura nuova.
+  if (rigaIntestazione !== undefined) {
+    const precedente = salvati[firmaIntestazioni(rigaIntestazione.split(',').map((c) => c.trim().replace(/^"|"$/g, '')))];
+    const usate = precedente && [precedente.colonnaData, precedente.colonnaDescrizione, precedente.colonnaEntrate ?? precedente.colonnaImporto];
+    if (usate?.every((i) => Number.isInteger(i) && i >= 0 && i < intestazioni.length)) return precedente;
+  }
 
   const mapping = await chiediMapping(intestazioni);
   salvati[firma] = mapping;
@@ -133,9 +124,19 @@ export async function rilevaMappingColonne(intestazioni) {
   return mapping;
 }
 
-function parseImporto(valore) {
-  const pulito = String(valore).replace(/\./g, '').replace(',', '.').replace(/[^\d.-]/g, '');
-  return Number(pulito);
+// Formato italiano (1.234,56) o con punto decimale (1234.56, 1,234.56). Con entrambi i separatori
+// il decimale è l'ultimo; un separatore ripetuto, o un solo punto seguito da tre cifre, sono migliaia.
+export function parseImporto(valore) {
+  const pulito = String(valore).replace(/[^\d.,-]/g, '');
+  const punto = pulito.lastIndexOf('.');
+  const virgola = pulito.lastIndexOf(',');
+  let decimale = Math.max(punto, virgola);
+  if (punto < 0 || virgola < 0) {
+    const ripetuto = pulito.search(/[.,]/) !== decimale;
+    if (ripetuto || /^-?[1-9]\d{0,2}\.\d{3}$/.test(pulito)) decimale = -1;
+  }
+  const cifre = (t) => t.replace(/[.,]/g, '');
+  return Number(decimale < 0 ? cifre(pulito) : `${cifre(pulito.slice(0, decimale))}.${pulito.slice(decimale + 1)}`);
 }
 
 export function parseData(valore) {
@@ -146,15 +147,19 @@ export function parseData(valore) {
   return null;
 }
 
+// Righe di saldo del conto, non movimenti: solo la dicitura (con eventuale qualifica e data). Una
+// causale che continua con altro ("Saldo fattura n. 12") è un incasso e va proposta.
+const RIGA_SALDO_CONTO = /^saldo(\s+(iniziale|finale|contabile|disponibile|liquido|precedente|attuale|progressivo))?(\s+(del\s+)?(conto|c\/c))?(\s+(al|alla data del))?(\s+\d{1,2}[./-]\d{1,2}[./-]\d{2,4})?\s*:?$/i;
+
 // Estrae i movimenti (solo accrediti: importo positivo, un pagamento fattura è sempre
 // un accredito sul conto) da un CSV con intestazione, usando il mapping colonne rilevato.
 export function estraiMovimentiDaCsv(testoCsv, mapping) {
-  const [, ...righe] = parseCsv(testoCsv);
+  const [, ...righe] = righeBanca(testoCsv);
   const movimenti = [];
   const indiceImporto = Number.isInteger(mapping.colonnaEntrate) ? mapping.colonnaEntrate : mapping.colonnaImporto;
   for (const cella of righe) {
     const descrizione = cella[mapping.colonnaDescrizione] || '';
-    if (/^saldo\b/i.test(descrizione.trim())) continue;
+    if (RIGA_SALDO_CONTO.test(descrizione.trim())) continue;
     const data = parseData(cella[mapping.colonnaData]);
     const importo = parseImporto(cella[indiceImporto]);
     if (!data || !Number.isFinite(importo) || importo <= 0) continue;
@@ -170,25 +175,32 @@ export async function fattureAperte() {
   return fatture.filter(Boolean).map(arricchisciStatoPagamento).filter((f) => f.residuo > 0);
 }
 
-// Abbina ogni movimento a una fattura aperta con importo <= residuo. Ambiguità (più
-// fatture con residuo sufficiente) restano senza auto-selezione: i candidati sono
-// ordinati per vicinanza |residuo - importo| (il più plausibile primo), la conferma
-// resta sempre esplicita dell'utente, nessun abbinamento viene salvato automaticamente.
+// Propone per ogni movimento le fatture aperte capienti (residuo >= importo). Una fattura è
+// preselezionata solo se il suo residuo coincide con l'importo ed è l'unica a coincidere: in ogni
+// altro caso la scelta resta manuale. La fattura preselezionata va a un solo movimento (il più
+// vecchio, se più movimenti coincidono); per gli altri resta selezionabile, in fondo all'elenco.
+// Candidati ordinati per vicinanza |residuo - importo|; nessun abbinamento si salva senza conferma.
 export async function proponiAbbinamenti(movimenti) {
   const aperte = await fattureAperte(); // già arricchite con .residuo
-  return movimenti.map((m) => {
-    const corrispondenti = aperte
+  const coincide = (f, m) => Math.abs(f.residuo - m.importo) < 0.005;
+  const riservate = new Map(); // fattura -> indice del movimento che l'ha preselezionata
+  const perData = movimenti.map((m, i) => i).sort((a, b) => String(movimenti[a].data).localeCompare(String(movimenti[b].data)));
+  for (const i of perData) {
+    const uguali = aperte.filter((f) => coincide(f, movimenti[i]));
+    if (uguali.length === 1 && !riservate.has(uguali[0])) riservate.set(uguali[0], i);
+  }
+  const diAltri = (f, i) => Number(riservate.has(f) && riservate.get(f) !== i);
+  const rif = (f) => ({ anno: f.anno, mese: f.mese, clienteId: f.clienteId, numero: f.numero });
+  return movimenti.map((m, i) => {
+    const candidate = aperte
       .filter((f) => m.importo <= f.residuo + 0.01) // +0.01: tolleranza floating point, non un margine di business
-      .sort((a, b) => Math.abs(a.residuo - m.importo) - Math.abs(b.residuo - m.importo));
+      .sort((a, b) => diAltri(a, i) - diAltri(b, i) || Math.abs(a.residuo - m.importo) - Math.abs(b.residuo - m.importo));
+    const scelta = candidate.find((f) => riservate.get(f) === i);
     return {
       ...m,
-      fattura: corrispondenti.length === 1
-        ? { anno: corrispondenti[0].anno, mese: corrispondenti[0].mese, clienteId: corrispondenti[0].clienteId, numero: corrispondenti[0].numero }
-        : null,
-      ambiguo: corrispondenti.length > 1,
-      candidati: corrispondenti.length > 1
-        ? corrispondenti.map((f) => ({ anno: f.anno, mese: f.mese, clienteId: f.clienteId, numero: f.numero, residuo: f.residuo }))
-        : undefined,
+      fattura: scelta ? rif(scelta) : null,
+      ambiguo: !scelta && candidate.length > 0,
+      candidati: candidate.length ? candidate.map((f) => ({ ...rif(f), residuo: f.residuo })) : undefined,
     };
   });
 }

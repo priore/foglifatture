@@ -1,6 +1,6 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { setDataDir, readJson, writeJson, DATA_DIR } from '../lib/jsonStore.js';
@@ -9,8 +9,9 @@ import { percorsoCambiato } from '../lib/cloudHook.js';
 import { registraNumero, azzeraIdDispositivo } from './numerazioneService.js';
 import {
   dipendenze, _azzera, avviaLogin, completaLogin, scegliArchivio, statoCloud, sincronizza,
-  sincronizzaPrimaDiEmettere, disconnetti, riprendiCloud, _dimenticaAccesso, segnaTuttoDaCaricare,
+  sincronizzaPrimaDiEmettere, disconnetti, riprendiCloud, remotoPerNumerazione, _dimenticaAccesso, segnaTuttoDaCaricare,
 } from './cloudSyncService.js';
+import { cloudCallback } from '../routes/cloudRoutes.js';
 
 const CLI = 'a1b2c3d4-cliX';
 let finto;
@@ -47,6 +48,18 @@ const archivioLocale = async () => {
   await writeJson(`invoices/2026-01-${CLI}.json`, { numero: '1' });
 };
 const remoto = (p) => finto.file.get(p)?.dati.toString();
+
+test('login a codice in sospeso: visibile nello stato finché non completato, anche con provider già collegato', async () => {
+  assert.equal((await statoCloud()).codiceInAttesa, null);
+  await avviaLogin({ provider: 'dropbox' });
+  assert.equal((await statoCloud()).codiceInAttesa, 'dropbox');
+  await completaLogin({ codice: 'codice', senzaState: true });
+  assert.equal((await statoCloud()).codiceInAttesa, null);
+  await avviaLogin({ provider: 'dropbox' }); // ricollegamento da collegato
+  const s = await statoCloud();
+  assert.equal(s.collegato, true);
+  assert.equal(s.codiceInAttesa, 'dropbox');
+});
 
 test('login: provider disponibile, indirizzo di ritorno controllato, state verificato', async () => {
   dipendenze.clienti = () => ({ clientId: '' });
@@ -124,6 +137,21 @@ test('conflitto: file modificato qui e sul provider, vince il provider e la copi
   assert.equal(stato.inAttesa, 0);
 });
 
+test('due conflitti nello stesso millisecondo: due copie distinte, nessuna sovrascritta', async (t) => {
+  await archivioLocale();
+  await collega();
+  await scegliArchivio('carica');
+  t.mock.method(Date, 'now', () => 1_800_000_000_000); // orologio fermo: la collisione è certa
+  let stato;
+  for (const ore of [1, 2]) {
+    await writeJson('timesheets/2026-01.json', { ore });
+    finto.scrivi('timesheets/2026-01.json', Buffer.from(`{"ore":${ore + 90}}`));
+    stato = await sincronizza();
+  }
+  assert.equal(new Set(stato.conflitti).size, 2);
+  assert.deepEqual(await Promise.all(stato.conflitti.map(async (c) => (await readJson(c)).ore)), [1, 2]);
+});
+
 test('conflitti: 3 copie per file, le più vecchie si eliminano; i file rigenerabili non ne lasciano', async () => {
   await archivioLocale();
   await collega();
@@ -172,6 +200,339 @@ test('token revocato: stato disconnesso, emissione rifiutata, ricollegando si ri
   assert.equal(riconnesso.inAttesa, 1);
   await sincronizza();
   assert.ok(remoto('timesheets/2026-01.json'));
+});
+
+const collegatoConArchivio = async () => {
+  await archivioLocale();
+  await collega();
+  await scegliArchivio('carica');
+  await sincronizza();
+  _dimenticaAccesso();
+};
+
+test('senza client id (avvio non ancora configurato) il cloud non si disconnette', async () => {
+  await collegatoConArchivio();
+  dipendenze.clienti = () => ({ clientId: '' });
+  const stato = await sincronizza();
+  assert.equal(stato.connesso, true);
+  assert.match(stato.errore, /non riuscita/);
+  dipendenze.clienti = () => ({ clientId: 'id-prova' });
+  assert.equal((await sincronizza()).errore, null);
+});
+
+test('senza client id per molti giri: nessun rifiuto contato, resta collegato', async () => {
+  await collegatoConArchivio();
+  dipendenze.clienti = () => ({ clientId: '' });
+  for (let i = 0; i < 5; i += 1) assert.equal((await sincronizza()).connesso, true);
+  const salvato = JSON.parse(await readFile(path.join(process.env.FOGLIFATTURE_CLOUD_DIR, 'stato.json'), 'utf-8'));
+  assert.equal(salvato.rifiuti ?? 0, 0);
+});
+
+test('refresh token illeggibile (Keychain non pronto): errore temporaneo; assente: disconnesso', async () => {
+  await collegatoConArchivio();
+  const leggi = dipendenze.segreti.getPassword;
+  dipendenze.segreti.getPassword = async () => { throw new Error('EKEYCHAIN'); };
+  assert.equal((await sincronizza()).connesso, true);
+  dipendenze.segreti.getPassword = leggi;
+  assert.equal((await sincronizza()).errore, null);
+  segreti.clear();
+  _dimenticaAccesso();
+  assert.equal((await sincronizza()).connesso, false);
+});
+
+test('access token scaduto in anticipo (401): rinnovo e nuovo tentativo, resta collegato', async () => {
+  await collegatoConArchivio();
+  await sincronizza(); // access token in cache
+  const originale = dipendenze.http;
+  let rifiutato = false;
+  dipendenze.http = async (url, init) => {
+    if (!rifiutato && !url.endsWith('/token')) { rifiutato = true; return new Response('', { status: 401 }); }
+    return originale(url, init);
+  };
+  const stato = await sincronizza();
+  assert.equal(rifiutato, true);
+  assert.equal(stato.connesso, true);
+  assert.equal(stato.errore, null);
+});
+
+test('riavvio con disconnessione salvata: un solo nuovo tentativo, che riesce se il token è valido', async () => {
+  await collegatoConArchivio();
+  const disconnettiSalvato = async () => {
+    await _azzera();
+    const file = path.join(process.env.FOGLIFATTURE_CLOUD_DIR, 'stato.json');
+    await writeFile(file, JSON.stringify({ ...JSON.parse(await readFile(file, 'utf-8')), connesso: false }));
+  };
+  await disconnettiSalvato();
+  await riprendiCloud();
+  assert.equal((await sincronizza()).connesso, true);
+
+  await disconnettiSalvato();
+  segreti.set('cloud.dropbox.refreshToken', 'revocato');
+  await riprendiCloud();
+  assert.equal((await sincronizza()).connesso, false);
+  await riprendiCloud(); // stesso processo: nessun altro tentativo
+  assert.equal((await statoCloud()).connesso, false);
+});
+
+test('rinnovo rifiutato di continuo (non revoca): dopo tre volte, anche tra riavvii, si chiede di ricollegare', async () => {
+  await collegatoConArchivio();
+  const originale = dipendenze.http;
+  let stato500 = true;
+  dipendenze.http = async (url, init) => {
+    if (!url.endsWith('/token')) return originale(url, init);
+    return stato500 ? new Response('{}', { status: 500 }) : new Response('{"error":"invalid_client"}', { status: 400 });
+  };
+  for (let i = 0; i < 4; i += 1) assert.equal((await sincronizza()).connesso, true); // guasto del server: non conta
+  stato500 = false;
+  assert.equal((await sincronizza()).connesso, true);
+  assert.equal((await sincronizza()).connesso, true);
+  await _azzera(); // riavvio: il conteggio è salvato
+  assert.equal((await sincronizza()).connesso, false);
+  dipendenze.http = originale;
+  assert.equal((await collega()).connesso, true);
+});
+
+test('un rinnovo riuscito azzera il conteggio dei rifiuti', async () => {
+  await collegatoConArchivio();
+  const originale = dipendenze.http;
+  const rifiuta = async (url, init) => (url.endsWith('/token') ? new Response('{"error":"invalid_request"}', { status: 400 }) : originale(url, init));
+  for (let giro = 0; giro < 2; giro += 1) {
+    dipendenze.http = rifiuta;
+    await sincronizza(); await sincronizza();
+    dipendenze.http = originale;
+    assert.equal((await sincronizza()).connesso, true);
+    _dimenticaAccesso();
+  }
+});
+
+for (const nome of ['dropbox', 'onedrive', 'google']) {
+  test(`${nome}: ricollegando con un altro account si rifiuta, senza toccare token e stato`, async () => {
+    finto = creaFinto(nome);
+    dipendenze.http = finto.http;
+    const entra = async () => {
+      const { state } = await avviaLogin({ provider: nome, redirectUri: 'http://127.0.0.1:1970/api/cloud/callback' });
+      return completaLogin({ codice: 'c', state });
+    };
+    await archivioLocale();
+    await entra();
+    await scegliArchivio('carica');
+    await writeJson('timesheets/2026-01.json', { ore: 8 });
+    segreti.set(`cloud.${nome}.refreshToken`, 'precedente');
+    finto.account = 'account-2';
+    await assert.rejects(entra(), /account diverso/);
+    assert.equal(segreti.get(`cloud.${nome}.refreshToken`), 'precedente');
+    assert.equal((await statoCloud()).inAttesa, 1);
+    finto.account = 'account-1';
+    const s = await entra();
+    assert.equal(s.connesso, true);
+    assert.equal(s.archivio, true);
+  });
+}
+
+for (const nome of ['dropbox', 'onedrive', 'google']) {
+  test(`${nome}: stato salvato senza account (versione precedente): si annota al primo giro, poi si controlla`, async () => {
+    finto = creaFinto(nome);
+    dipendenze.http = finto.http;
+    const entra = async () => {
+      const { state } = await avviaLogin({ provider: nome, redirectUri: 'http://127.0.0.1:1970/api/cloud/callback' });
+      return completaLogin({ codice: 'c', state });
+    };
+    await archivioLocale();
+    await entra();
+    await scegliArchivio('carica');
+    await sincronizza();
+    await _azzera();
+    const file = path.join(process.env.FOGLIFATTURE_CLOUD_DIR, 'stato.json');
+    const { account, ...vecchio } = JSON.parse(await readFile(file, 'utf-8'));
+    assert.ok(account);
+    await writeFile(file, JSON.stringify(vecchio));
+    await sincronizza();
+    finto.account = 'account-2';
+    await assert.rejects(entra(), /account diverso/);
+    assert.match((await statoCloud()).erroreLogin, /account diverso/);
+    finto.account = 'account-1';
+    assert.equal((await entra()).erroreLogin, null);
+  });
+}
+
+test('Dropbox senza permesso sull\'account: il controllo si salta e non scollega', async () => {
+  await collegatoConArchivio();
+  await _azzera();
+  const file = path.join(process.env.FOGLIFATTURE_CLOUD_DIR, 'stato.json');
+  const { account, ...vecchio } = JSON.parse(await readFile(file, 'utf-8'));
+  await writeFile(file, JSON.stringify(vecchio));
+  const originale = dipendenze.http;
+  let richieste = 0;
+  dipendenze.http = async (url, init) => {
+    if (!url.endsWith('/users/get_current_account')) return originale(url, init);
+    richieste += 1;
+    return new Response('{"error_summary":"missing_scope/"}', { status: 401 });
+  };
+  for (let i = 0; i < 3; i += 1) {
+    const s = await sincronizza();
+    assert.equal(s.connesso, true);
+    assert.equal(s.errore, null);
+  }
+  assert.equal(richieste, 2); // una sola ricerca per processo (con il suo unico nuovo tentativo)
+});
+
+test('richieste contemporanee con il rinnovo rifiutato: un solo POST e un solo rifiuto contato', async () => {
+  await collegatoConArchivio();
+  const remoti = await remotoPerNumerazione();
+  const originale = dipendenze.http;
+  let rinnovi = 0;
+  dipendenze.http = async (url, init) => {
+    if (!url.endsWith('/token')) return originale(url, init);
+    rinnovi += 1;
+    await new Promise((ok) => setTimeout(ok, 20));
+    return new Response('{"error":"invalid_request"}', { status: 400 });
+  };
+  const esiti = await Promise.allSettled([1, 2, 3, 4].map(() => remoti.leggi('config.json')));
+  assert.equal(esiti.filter((e) => e.status === 'rejected').length, 4);
+  assert.equal(rinnovi, 1);
+  assert.equal((await statoCloud()).connesso, true);
+  dipendenze.http = originale;
+  await remoti.leggi('config.json'); // il rinnovo fallito non resta in cache
+});
+
+for (const [nome, risposta] of [['onedrive', {}], ['google', { user: {} }]]) {
+  test(`${nome}: account non restituito dal provider, si chiede di riprovare senza dire che è diverso`, async () => {
+    finto = creaFinto(nome);
+    dipendenze.http = finto.http;
+    const entra = async () => {
+      const { state } = await avviaLogin({ provider: nome, redirectUri: 'http://127.0.0.1:1970/api/cloud/callback' });
+      return completaLogin({ codice: 'c', state });
+    };
+    await archivioLocale();
+    await entra();
+    await scegliArchivio('carica');
+    await sincronizza();
+    segreti.set(`cloud.${nome}.refreshToken`, 'precedente');
+    dipendenze.http = async (url, init) => (/approot$|drive\/v3\/about\?/.test(url) ? Response.json(risposta) : finto.http(url, init));
+    await assert.rejects(entra(), /Impossibile verificare/);
+    assert.equal(segreti.get(`cloud.${nome}.refreshToken`), 'precedente');
+    dipendenze.http = finto.http;
+    assert.equal((await entra()).connesso, true);
+  });
+}
+
+// Ferma la prossima chiamata che passa da `attendi` finché il test non la lascia andare.
+const cancello = () => {
+  let apri; let arrivata;
+  const aperto = new Promise((ok) => { apri = ok; });
+  const raggiunto = new Promise((ok) => { arrivata = ok; });
+  return { apri, raggiunto, attendi: async () => { arrivata(); await aperto; } };
+};
+const pausa = () => new Promise((ok) => setTimeout(ok, 20));
+
+// Rinnovo che ruota il token, fermato mentre lo scrive nel Keychain (oltre il controllo sullo stato sostituito).
+const rinnovoFermoInScrittura = async () => {
+  await collegatoConArchivio();
+  const remoti = await remotoPerNumerazione();
+  const keychain = cancello();
+  const salva = dipendenze.segreti.setPassword;
+  dipendenze.segreti.setPassword = async (s, a, v) => { if (v === 'ruotato') await keychain.attendi(); await salva(s, a, v); };
+  dipendenze.http = async (url, init) => (url.endsWith('/token') && String(init.body).includes('grant_type=refresh_token')
+    ? Response.json({ access_token: 'tok', refresh_token: 'ruotato', expires_in: 3600 })
+    : finto.http(url, init));
+  const lettura = remoti.leggi('config.json').catch(() => {});
+  await keychain.raggiunto;
+  return { keychain, lettura };
+};
+
+test('scollega mentre un rinnovo sta salvando il token ruotato: nessun token resta salvato', async () => {
+  const { keychain, lettura } = await rinnovoFermoInScrittura();
+  const scollega = disconnetti();
+  await pausa();
+  keychain.apri();
+  await Promise.all([lettura, scollega]);
+  await pausa();
+  assert.equal(segreti.size, 0);
+  assert.equal((await statoCloud()).collegato, false);
+});
+
+test('ricollegamento mentre un rinnovo vecchio sta salvando il token: resta quello nuovo', async () => {
+  const { keychain, lettura } = await rinnovoFermoInScrittura();
+  const login = collega();
+  await pausa();
+  keychain.apri();
+  await Promise.all([lettura, login]);
+  await pausa();
+  assert.equal(segreti.get('cloud.dropbox.refreshToken'), 'refresh-valido');
+  assert.equal((await statoCloud()).connesso, true);
+});
+
+test('ricollegamento mentre un rinnovo vecchio sta per essere rifiutato: resta collegato col token nuovo', async () => {
+  await collegatoConArchivio();
+  const remoti = await remotoPerNumerazione();
+  const rete = cancello();
+  dipendenze.http = async (url, init) => {
+    if (!url.endsWith('/token') || !String(init.body).includes('grant_type=refresh_token')) return finto.http(url, init);
+    await rete.attendi();
+    return new Response('{"error":"invalid_grant"}', { status: 400 });
+  };
+  const lettura = remoti.leggi('config.json').catch(() => {});
+  await rete.raggiunto;
+  const login = collega();
+  await pausa();
+  rete.apri();
+  await Promise.all([lettura, login]);
+  assert.equal((await statoCloud()).connesso, true);
+  assert.equal(segreti.get('cloud.dropbox.refreshToken'), 'refresh-valido');
+});
+
+test('rinnovo partito mentre il nuovo login sta salvando: il suo esito non tocca lo stato nuovo', async () => {
+  await collegatoConArchivio();
+  const remoti = await remotoPerNumerazione();
+  const keychain = cancello();
+  const rete = cancello();
+  const salva = dipendenze.segreti.setPassword;
+  dipendenze.segreti.setPassword = async (s, a, v) => { await keychain.attendi(); await salva(s, a, v); };
+  dipendenze.http = async (url, init) => {
+    if (!url.endsWith('/token') || !String(init.body).includes('grant_type=refresh_token')) return finto.http(url, init);
+    await rete.attendi();
+    return Response.json({ access_token: 'vecchio', refresh_token: 'ruotato-vecchio', expires_in: 3600 });
+  };
+  const login = collega();
+  await keychain.raggiunto; // il login è oltre l'attesa dei rinnovi in volo
+  _dimenticaAccesso();
+  const lettura = remoti.leggi('config.json').then(() => 'ok', (e) => e.message);
+  await rete.raggiunto;
+  keychain.apri();
+  await login;
+  rete.apri();
+  assert.match(await lettura, /Collegamento cambiato/);
+  assert.equal(segreti.get('cloud.dropbox.refreshToken'), 'refresh-valido');
+  assert.equal((await statoCloud()).connesso, true);
+});
+
+test('consenso negato nel browser: il motivo arriva a chi attende; uno state estraneo non interrompe', async () => {
+  const { state } = await avviaLogin({ provider: 'dropbox' });
+  const res = { status() { return this; }, type() { return this; }, send() { return this; } };
+  await cloudCallback({ query: { error: 'access_denied', state: 'estraneo' } }, res);
+  assert.equal((await statoCloud()).erroreLogin, null);
+  await cloudCallback({ query: { error: 'access_denied', state } }, res);
+  const s = await statoCloud();
+  assert.match(s.erroreLogin, /non è stata concessa/);
+  assert.equal(s.codiceInAttesa, null);
+});
+
+test('login non valido (state estraneo) non registra un errore di login', async () => {
+  await avviaLogin({ provider: 'dropbox' });
+  await assert.rejects(completaLogin({ codice: 'c', state: 'estraneo' }), /state/);
+  assert.equal((await statoCloud()).erroreLogin, null);
+});
+
+test('rinnovo rifiutato con account ancora ignoto: conta una volta per giro', async () => {
+  await collegatoConArchivio();
+  await _azzera();
+  const file = path.join(process.env.FOGLIFATTURE_CLOUD_DIR, 'stato.json');
+  const { account, ...vecchio } = JSON.parse(await readFile(file, 'utf-8'));
+  await writeFile(file, JSON.stringify(vecchio));
+  const originale = dipendenze.http;
+  dipendenze.http = async (url, init) => (url.endsWith('/token') ? new Response('{"error":"invalid_client"}', { status: 400 }) : originale(url, init));
+  assert.equal((await sincronizza()).connesso, true);
+  assert.equal(JSON.parse(await readFile(file, 'utf-8')).rifiuti, 1);
 });
 
 test('numerazione: il registro si scrive sul provider con la rev, due dispositivi non prendono lo stesso numero', async () => {

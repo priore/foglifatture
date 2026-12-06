@@ -65,9 +65,28 @@ for (const nome of ['dropbox', 'onedrive', 'google']) {
   });
 }
 
-test('rinnovo con invalid_request: equivale a revocato, si chiede di ricollegare', async () => {
-  const http = async () => new Response(JSON.stringify({ error: 'invalid_request', error_description: 'The request parameters do not match any of the supported authorization flows.' }), { status: 400 });
-  const p = creaProvider('dropbox', { clientId: 'id-prova', http, token: async () => 'tok' });
-  await assert.rejects(p.rinnova('qualunque'), NonAutorizzato);
-  await assert.rejects(p.scambia({ codice: 'c', verifier: 'v', redirectUri: 'http://127.0.0.1/cb' }), (e) => !(e instanceof NonAutorizzato));
+test('rinnovo: invalid_request (richiesta incompleta) non è una revoca, invalid_grant sì', async () => {
+  const risposta = (error) => async () => new Response(JSON.stringify({ error }), { status: 400 });
+  const rinnova = (error) => creaProvider('dropbox', { clientId: 'id-prova', http: risposta(error), token: async () => 'tok' }).rinnova('qualunque');
+  await assert.rejects(rinnova('invalid_request'), (e) => !(e instanceof NonAutorizzato));
+  await assert.rejects(rinnova('invalid_grant'), NonAutorizzato);
+});
+
+test('401 una volta sola: si forza il rinnovo del token e si riprova', async () => {
+  const richieste = [];
+  const http = async (url, init) => {
+    richieste.push(init.headers.Authorization);
+    return richieste.length === 1 ? new Response('', { status: 401 }) : new Response(JSON.stringify({ entries: [], has_more: false }));
+  };
+  const token = async ({ rinnova } = {}) => (rinnova ? 'nuovo' : 'vecchio');
+  assert.deepEqual(await creaProvider('dropbox', { clientId: 'id-prova', http, token }).elenca(), []);
+  assert.deepEqual(richieste, ['Bearer vecchio', 'Bearer nuovo']);
+});
+
+test('401 sull\'URL di upload (senza token) non è una revoca', async () => {
+  const http = async (url) => (url.startsWith('https://upload.fake/')
+    ? new Response('', { status: 401 })
+    : new Response(JSON.stringify({ uploadUrl: 'https://upload.fake/1' })));
+  const p = creaProvider('onedrive', { clientId: 'id-prova', http, token: async () => 'tok' });
+  await assert.rejects(p.scrivi('config.json', Buffer.from('{}')), (e) => !(e instanceof NonAutorizzato) && e.status === 401);
 });

@@ -3,14 +3,13 @@
 // Il nucleo di calcolo è puro (testabile
 // senza I/O); in fondo le funzioni async che caricano fatture, movimenti e regole.
 import { listMesiFatturati, getInvoice, arricchisciStatoPagamento } from './invoiceService.js';
-import { leggiMovimenti, validaUscita, exchangePrevalente, exchangeEffettivo, EXCHANGE_NOTI } from './movimentiBtcService.js';
+import { leggiMovimenti, validaUscita, exchangePrevalente, exchangeEffettivo, EXCHANGE_NOTI, ANNO_INIZIO_CRIPTO } from './movimentiBtcService.js';
 import { exchangeSupportati } from './prezzoStoricoBtcService.js';
 import { regoleAnno } from './regoleFiscaliService.js';
 import { listVersamenti, accontiIvcaVersati } from './versamentiF24Service.js';
 
 const SAT = 1e8;
-// Le cessioni sono tassate dal registro solo dal 2026 (§4.1): prima valeva un altro regime (franchigia 2.000 EUR).
-export const ANNO_INIZIO_CRIPTO = 2026;
+export { ANNO_INIZIO_CRIPTO };
 const SOGLIA_VERSAMENTO_IVCA = 12; // Istruzioni PF 2026 Fasc. 2 p. 53
 
 const arrotonda = (n) => Number(n.toFixed(2));
@@ -171,15 +170,24 @@ export function calcolaIvcaDaLotti(lottiLifo, anno, { prezzoFine = null, prezzoI
 
 // ── Caricamento dati ────────────────────────────────────────────────────────
 
-async function caricaDati() {
-  const chiavi = await listMesiFatturati(); // tutti gli anni: il LIFO richiede lo storico completo
+// Lotti delle rate BTC delle fatture: tutti gli anni, il LIFO richiede lo storico completo.
+export async function lottiFattureBtc() {
+  const chiavi = await listMesiFatturati();
   const fatture = (await Promise.all(chiavi.map(async (c) => {
     const f = arricchisciStatoPagamento(await getInvoice(c.anno, c.mese, c.clienteId));
     return f && { anno: c.anno, mese: c.mese, clienteId: c.clienteId, pagamenti: f.pagamenti };
   }))).filter(Boolean);
-  const mov = await leggiMovimenti();
+  return lottiDaFatture(fatture);
+}
+
+// Dati di calcolo da lotti delle fatture e movimenti (anche modificati in memoria, per un'anteprima): puro.
+export function datiDa(lottiFatture, mov) {
   const { ingressi, uscite, valoriMercato } = mov;
-  return { lotti: unisciLotti(lottiDaFatture(fatture), ingressi), uscite, valoriMercato, mov };
+  return { lotti: unisciLotti(lottiFatture, ingressi), uscite, valoriMercato, mov };
+}
+
+async function caricaDati() {
+  return datiDa(await lottiFattureBtc(), await leggiMovimenti());
 }
 
 export async function costruisciLotti() {
@@ -267,6 +275,11 @@ export async function calcolaIvca(anno) {
 // compensazioni F24 non sono tracciate e restano a zero.
 export async function riepilogoAnnuale(anno) {
   const [dati, regole, versamenti] = await Promise.all([caricaDati(), regoleAnno(anno), listVersamenti(anno)]);
+  return riepilogoSuDati(dati, anno, regole, versamenti);
+}
+
+// Nucleo di riepilogoAnnuale su dati già caricati (`datiDa`), senza I/O.
+export function riepilogoSuDati(dati, anno, regole, versamenti) {
   const accontiVersati = accontiIvcaVersati(versamenti, anno) ?? 0;
   const { cripto } = regole;
   const plusvalenze = plusvalenzeSu(dati, anno, cripto);

@@ -24,7 +24,7 @@ function appiattisci(nodi, out = []) {
     else if (n.type === 'option') {
       const label = testo(n.children).trim();
       const p = n.props || {};
-      out.push({ value: 'value' in p ? p.value : label, label, disabled: p.disabled !== undefined && p.disabled !== false });
+      out.push({ value: 'value' in p ? p.value : label, label, disabled: p.disabled !== undefined && p.disabled !== false, descrizione: p['data-descrizione'] });
     }
   }
   return out;

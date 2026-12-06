@@ -5,6 +5,8 @@ import { chromium } from 'playwright-core';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
+import http from 'node:http';
+import { createRequire } from 'node:module';
 import { creaAmbiente } from '../../backend/src/flussi/ambiente.js';
 import { popolaModello } from '../../backend/src/flussi/datiModello.js';
 
@@ -23,8 +25,29 @@ function eseguibileChromium() {
 // 400/409: rifiuti di validazione del server davanti a input sbagliati (la UI li mostra all'utente).
 const ATTESI = [/status of 404/, /status of 503/, /status of 40[09] /];
 
-export async function avviaUi({ terminiAccettati = true, viewport = { width: 1280, height: 900 } } = {}) {
+// Server davanti al sandbox: monta rotte aggiuntive e inoltra il resto (stessa origine per il browser, stessi dati in-process).
+async function davantiAlSandbox(amb, rotteExtra) {
+  const express = createRequire(import.meta.url)('../../backend/node_modules/express');
+  const app = express();
+  // Il JSON si legge solo sulle rotte aggiuntive: il resto passa intatto al sandbox.
+  for (const [percorso, router] of rotteExtra) app.use(percorso, express.json({ limit: '16mb' }), router);
+  app.use(async (req, res) => {
+    const corpo = ['GET', 'HEAD'].includes(req.method) ? undefined : await new Promise((ok) => { const c = []; req.on('data', (d) => c.push(d)); req.on('end', () => ok(Buffer.concat(c))); });
+    const r = await fetch(amb.base + req.originalUrl, { method: req.method, headers: { ...(req.headers['content-type'] ? { 'content-type': req.headers['content-type'] } : {}) }, body: corpo });
+    res.status(r.status);
+    r.headers.forEach((v, k) => { if (!['content-encoding', 'transfer-encoding', 'content-length'].includes(k)) res.setHeader(k, v); });
+    res.end(Buffer.from(await r.arrayBuffer()));
+  });
+  const server = http.createServer(app);
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  return { base: `http://127.0.0.1:${server.address().port}`, chiudi: () => new Promise((ok) => server.close(ok)) };
+}
+
+// `rotteExtra`: [[percorso, router]] montate davanti al sandbox. `scriptIniziale`: eseguito in ogni pagina prima del suo codice.
+export async function avviaUi({ terminiAccettati = true, viewport = { width: 1280, height: 900 }, rotteExtra, scriptIniziale } = {}) {
   const amb = await creaAmbiente({ statico: true });
+  const davanti = rotteExtra ? await davantiAlSandbox(amb, rotteExtra) : null;
+  const base = davanti?.base ?? amb.base;
   const modello = await popolaModello(amb);
   if (terminiAccettati) await amb.api('POST', '/api/termini/accetta', { approvazioneSpecifica: true });
   const browser = await chromium.launch({ executablePath: eseguibileChromium() });
@@ -35,20 +58,21 @@ export async function avviaUi({ terminiAccettati = true, viewport = { width: 128
     status: 503, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: '{}',
   }));
   const page = await contesto.newPage();
+  if (scriptIniziale) await page.addInitScript(scriptIniziale);
   page.setDefaultTimeout(5000);
   const errori = [];
-  page.on('console', (m) => { if (m.type() === 'error' && !ATTESI.some((r) => r.test(m.text()))) errori.push(`console: ${m.text().slice(0, 300)} @ ${m.location().url.replace(amb.base, '')}`); });
-  page.on('pageerror', (e) => errori.push(`pageerror: ${e.message}\n${(e.stack || '').split('\n').slice(0, 4).join('\n')} @ ${page.url().replace(amb.base, '')}`));
+  page.on('console', (m) => { if (m.type() === 'error' && !ATTESI.some((r) => r.test(m.text()))) errori.push(`console: ${m.text().slice(0, 300)} @ ${m.location().url.replace(base, '')}`); });
+  page.on('pageerror', (e) => errori.push(`pageerror: ${e.message}\n${(e.stack || '').split('\n').slice(0, 4).join('\n')} @ ${page.url().replace(base, '')}`));
   page.on('dialog', (d) => { errori.push(`dialog nativo inatteso: ${d.message()}`); d.dismiss(); });
 
-  const vai = async (percorso) => { errori.length = 0; await page.goto(amb.base + percorso); await page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => {}); /* alcune viste fanno polling: basta il load */ };
+  const vai = async (percorso) => { errori.length = 0; await page.goto(base + percorso); await page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => {}); /* alcune viste fanno polling: basta il load */ };
   return {
-    amb, modello, page, errori, vai,
+    amb, base, modello, page, errori, vai,
     // Nessun errore JS/console inatteso durante il test.
     verificaNessunErrore() {
       if (errori.length) throw new Error(`Errori nel browser:\n${errori.join('\n')}`);
     },
-    async chiudi() { await browser.close(); await amb.chiudi(); },
+    async chiudi() { await browser.close(); await davanti?.chiudi(); await amb.chiudi(); },
   };
 }
 

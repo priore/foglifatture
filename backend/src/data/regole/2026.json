@@ -392,6 +392,30 @@
         "citazione": "codici tributo 1715, 1727, 1728, 1729",
         "riferimento": "Ris. AdE 36/E del 26/06/2023 e Ris. AdE 10/E del 06/02/2024",
         "url": "https://www.agenziaentrate.gov.it/portale/documents/20143/5361482/RIS_n_36_del_26_06_2023.pdf"
+      },
+      "costoDocumentato": {
+        "id": "circ-30e-2023",
+        "citazione": "documentato con elementi certi e precisi a cura del contribuente; in mancanza il costo è pari a zero",
+        "riferimento": "Circ. AdE 30/E del 27/10/2023 §3.1",
+        "url": "https://www.agenziaentrate.gov.it/portale/documents/20143/5589638/Circolare+criptoattivita+del+27+ottobre+2023.pdf"
+      },
+      "valoreNormale": {
+        "id": "circ-30e-2023",
+        "citazione": "rilevabile sul sito attraverso il quale è avvenuto lo scambio",
+        "riferimento": "Circ. AdE 30/E del 27/10/2023 (valore normale nelle permute); TUIR art. 9 c. 3",
+        "url": "https://www.agenziaentrate.gov.it/portale/documents/20143/5589638/Circolare+criptoattivita+del+27+ottobre+2023.pdf"
+      },
+      "trasferimentiPropri": {
+        "id": "circ-30e-2023",
+        "citazione": "il trasferimento da una tipologia di wallet ad un’altra di proprietà del medesimo contribuente non costituisce una fattispecie fiscalmente rilevante",
+        "riferimento": "Circ. AdE 30/E del 27/10/2023 §2.3.1",
+        "url": "https://www.agenziaentrate.gov.it/portale/documents/20143/5589638/Circolare+criptoattivita+del+27+ottobre+2023.pdf"
+      },
+      "costiInerenti": {
+        "id": "circ-30e-2023",
+        "citazione": "il comma 9-bis non consente di tener conto nella determinazione dei redditi diversi derivanti dalle cripto-attività dei costi inerenti l’acquisto e la cessione",
+        "riferimento": "Circ. AdE 30/E del 27/10/2023 §3.1; TUIR art. 68 c. 9-bis",
+        "url": "https://www.agenziaentrate.gov.it/portale/documents/20143/5589638/Circolare+criptoattivita+del+27+ottobre+2023.pdf"
       }
     }
   }

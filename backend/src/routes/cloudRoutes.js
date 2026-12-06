@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { logger } from '../lib/logger.js';
-import { statoCloud, avviaLogin, completaLogin, scegliArchivio, sincronizza, disconnetti } from '../services/cloudSyncService.js';
+import { statoCloud, avviaLogin, completaLogin, scegliArchivio, sincronizza, disconnetti, rifiutaLogin } from '../services/cloudSyncService.js';
 
 export const cloudRoutes = Router();
 
@@ -32,6 +32,7 @@ const pagina = (testo) => `<!doctype html><meta charset="utf-8"><meta name="view
 
 export async function cloudCallback(req, res) {
   const { code, state, error } = req.query;
+  if (error) rifiutaLogin({ state }); // chi attende nell'app riceve il motivo
   if (error) return res.status(400).type('html').send(pagina('Collegamento annullato dal provider. Chiudi questa scheda e riprova dall\'app.'));
   try {
     await completaLogin({ codice: code, state });

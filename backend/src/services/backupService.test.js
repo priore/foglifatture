@@ -111,9 +111,30 @@ test('leggiConRiprova: riesce dopo errno -11 ripetuti, si ferma al limite di ten
   const eagain = () => Object.assign(new Error('Unknown system error -11'), { errno: -11 });
   let n = 0;
   const dopoDue = async () => { if (++n <= 2) throw eagain(); return Buffer.from('ok'); };
-  assert.equal((await leggiConRiprova('x', 6, 1, dopoDue)).toString(), 'ok');
+  assert.equal((await leggiConRiprova('x', 6, 1, dopoDue, async () => {})).toString(), 'ok');
   assert.equal(n, 3);
   let m = 0;
-  await assert.rejects(leggiConRiprova('x', 3, 1, async () => { m++; throw eagain(); }), { errno: -11 });
+  await assert.rejects(leggiConRiprova('x', 3, 1, async () => { m++; throw eagain(); }, async () => {}), { errno: -11 });
   assert.equal(m, 3);
+});
+
+test('leggiConRiprova: al primo errno -11 idrata il file una sola volta e rilegge subito', async () => {
+  const { leggiConRiprova } = await import('../lib/jsonStore.js');
+  const eagain = () => Object.assign(new Error('Unknown system error -11'), { errno: -11 });
+  const idratati = [];
+  let idratato = false;
+  const leggi = async () => { if (!idratato) throw eagain(); return Buffer.from('ok'); };
+  const idrata = async (f) => { idratati.push(f); idratato = true; };
+  assert.equal((await leggiConRiprova('/cloud/f.json', 6, 1, leggi, idrata)).toString(), 'ok');
+  assert.deepEqual(idratati, ['/cloud/f.json']);
+});
+
+test('idrataFile: lancia osascript con il percorso incorporato (solo macOS)', async () => {
+  const { idrataFile } = await import('../lib/jsonStore.js');
+  if (process.platform !== 'darwin') return assert.equal(await idrataFile('/x'), false);
+  let chiamata;
+  assert.equal(await idrataFile("/c/a b'\"c.json", async (cmd, args) => { chiamata = [cmd, args]; }), true);
+  assert.equal(chiamata[0], '/usr/bin/osascript');
+  assert.ok(chiamata[1][3].includes(JSON.stringify("/c/a b'\"c.json")));
+  assert.equal(await idrataFile('/x', async () => { throw new Error('boom'); }), false);
 });

@@ -121,6 +121,8 @@ async function leggiRisposte() {
     </div>
   </div>
 
+  <component :is="registro.postaImpostazioni" v-if="registro.postaImpostazioni" />
+
   <div class="card">
     <div class="card-head"><h2>Ricezione ricevute SDI (IMAP)</h2></div>
     <div class="card-body">

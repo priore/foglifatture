@@ -138,3 +138,24 @@ export async function popolaModello(amb) {
 
   return { fatture, cliente: CLI };
 }
+
+// Movimenti BTC con le situazioni tipiche da correggere (tutti fittizi), da aggiungere al modello con `popolaModello`:
+// un import da file del 2024 con etichette diverse (buy, received, sell), un deposito importato come acquisto con
+// l'uscita dall'exchange (coppia di spostamento), un'uscita importata come trasferimento, un doppione con lo stesso TXID,
+// un 29 febbraio. Restituisce gli id per le verifiche.
+export async function popolaMovimentiDaCorreggere(amb) {
+  const imp = (riga, etichetta, nomeFile = 'export-prova.csv') => ({ idImport: 'IMP-F-PROVA', origine: { fonte: 'import-file', formato: 'binance', nomeFile, riga, etichetta } });
+  const ingresso = async (d) => (await amb.api('POST', '/api/forfettario/btc/movimenti/ingresso', d)).corpo.movimento.id;
+  const uscita = async (d) => (await amb.api('POST', '/api/forfettario/btc/movimenti/uscita', d)).corpo.movimento.id;
+  const ids = {};
+  ids.acquisto = await ingresso({ tipo: 'acquisto', data: '2024-03-01', satoshi: 6_000_000, costoEur: 3000, ...imp(1, 'buy') });
+  ids.ricevuto = await ingresso({ tipo: 'ricevuto', data: '2024-04-01', satoshi: 1_000_000, costoEur: 0, ...imp(2, 'received') });
+  ids.spesa = await uscita({ tipo: 'spesa', data: '2024-05-01', satoshi: 6_000_000, ricavoEur: 3500, fonte: 'import-file', ...imp(3, 'sell') });
+  ids.deposito = await ingresso({ tipo: 'acquisto', data: '2024-06-10', satoshi: 1_000_000, costoEur: 500, ...imp(4, 'deposit') });
+  ids.prelievo = await uscita({ tipo: 'vendita', data: '2024-06-09', satoshi: 1_000_500, ricavoEur: 600, fonte: 'import-file', ...imp(5, 'withdrawal') });
+  ids.trasferimento = await uscita({ tipo: 'trasferimento', data: '2024-08-01', satoshi: 200_000, fonte: 'import-file', ...imp(6, 'sell') });
+  ids.doppione1 = await ingresso({ tipo: 'acquisto', data: '2024-09-01', satoshi: 300_000, costoEur: 150, txid: 'c'.repeat(64) });
+  ids.doppione2 = await ingresso({ tipo: 'acquisto', data: '2024-09-01', satoshi: 300_000, costoEur: 150, txid: 'c'.repeat(64), ...imp(7, 'buy') });
+  ids.bisestile = await ingresso({ tipo: 'acquisto', data: '2024-02-29', satoshi: 50_000, costoEur: 25 });
+  return ids;
+}

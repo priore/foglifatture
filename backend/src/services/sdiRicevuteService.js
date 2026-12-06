@@ -14,7 +14,7 @@ import { notifica, notificaConDedup, cancellaDedup } from '../lib/notifier.js';
 import { messaggioPerCodice } from './scartoSuggerimenti.js';
 import { generaNomeFileXml } from './fatturaPaXmlGenerator.js';
 import { radiceXml, RADICE_RICEVUTA } from './importZipService.js';
-import { listMesiFatturati, getInvoice } from './invoiceService.js';
+import { listMesiFatturati, getInvoice, saveInvoice } from './invoiceService.js';
 
 // Finestra massima di attesa risposta SDI dopo un invio: passato questo tempo dall'ultimo
 // invio di una fattura, si considera l'esito "in ritardo" e non più motivo per continuare
@@ -197,7 +197,7 @@ function creaClientImap(pecConfig) {
  * li salva nella cartella archivio configurata e notifica l'utente.
  * @returns {Promise<{ nuove: number, errore?: string }>}
  */
-export async function controllaRicevuteSdi(pecConfig, percorsoArchivio, config = null) {
+export async function controllaRicevuteSdi(pecConfig, percorsoArchivio, config = null, { dal = null } = {}) {
   if (!pecConfig.imapHost || !pecConfig.casellaMittente || !pecConfig.passwordMittente) {
     const errore = 'Configurazione IMAP incompleta: compila i dati PEC in Impostazioni.';
     await sdiLogger.error(`Controllo ricevute bloccato: ${errore}`);
@@ -215,8 +215,7 @@ export async function controllaRicevuteSdi(pecConfig, percorsoArchivio, config =
     await client.connect();
     const lock = await client.getMailboxLock('INBOX');
     try {
-      // Solo messaggi non ancora letti dal dominio SDI ufficiale: non tocca il resto della casella.
-      const messaggiTrovati = await client.search({ seen: false, from: MITTENTE_SDI_DOMINIO }, { uid: true });
+      const messaggiTrovati = await client.search(criteriRicercaSdi(dal), { uid: true });
       for (const uid of messaggiTrovati || []) {
         const { content } = await client.download(uid, undefined, { uid: true });
         if (!content) {
@@ -305,10 +304,12 @@ export async function controllaRicevuteSdi(pecConfig, percorsoArchivio, config =
             continue;
           }
 
-          const { tipo, destinazione } = await archiviaRicevuta(percorsoArchivio, allegato.filename, allegato.content);
+          // Recupero arretrati (`dal`): le ricevute già archiviate non si riscrivono e non si notificano.
+          const { tipo, destinazione, giaPresente } = await archiviaRicevuta(percorsoArchivio, allegato.filename, allegato.content, { sovrascrivi: !dal });
+          if (giaPresente) continue;
           nuove += 1;
           await sdiLogger.info(`Archiviato ${allegato.filename} (${tipo.descrizione})`, { destinazione });
-          notifica('Ricevuta SDI', `${tipo.descrizione}: ${allegato.filename}`);
+          if (!dal) notifica('Ricevuta SDI', `${tipo.descrizione}: ${allegato.filename}`);
 
           // E-AI.1: NE con esito rifiuto (EC02) — interpreta la Descrizione libera del committente.
           if (tipo.codice === 'NE' && esitoNotificaEsito(allegato.content) === 'rifiutata') {
@@ -354,8 +355,18 @@ export async function controllaRicevuteSdi(pecConfig, percorsoArchivio, config =
     imapErroriConsecutivi = 0;
     await cancellaDedup(CHIAVE_DEDUP_IMAP);
   }
-  if (nuove > 0) notifica('Ricevute SDI', `${nuove} nuovo/i documento/i archiviato/i`);
+  if (nuove > 0 && !dal) notifica('Ricevute SDI', `${nuove} nuovo/i documento/i archiviato/i`);
+  if (config) await registraEsitiSdi(config).catch((err) => sdiLogger.warn('Registrazione esiti SDI non riuscita', { err: err.message }));
   return { nuove };
+}
+
+/**
+ * Criteri IMAP: di norma solo i messaggi non letti dal dominio SDI ufficiale (non tocca il resto
+ * della casella). Con `dal` anche i già letti da quella data: un altro dispositivo con la stessa
+ * casella (es. il desktop) li ha già marcati come letti, ma qui la ricevuta manca.
+ */
+export function criteriRicercaSdi(dal = null) {
+  return dal ? { from: MITTENTE_SDI_DOMINIO, since: dal } : { seen: false, from: MITTENTE_SDI_DOMINIO };
 }
 
 /**
@@ -375,9 +386,10 @@ export async function listaRicevutePerFattura(percorsoArchivio, prefissoNomeFile
 const TIPI_ACCETTAZIONE = new Set(['RC', 'DT', 'EC']);
 
 /**
- * Stato SDI corrente di una fattura, determinato dalla ricevuta più recente tra tutti i
- * tentativi di invio registrati (invoice.invii), letta dalle ricevute già archiviate su
- * disco — nessuno stato duplicato: la ricevuta su disco resta l'unica fonte di verità.
+ * Stato SDI corrente di una fattura. Ha priorità l'esito scritto nell'ultimo invio
+ * (`esitoSdi`, sincronizzato con la fattura: il primo dispositivo che riceve la ricevuta lo
+ * registra); se manca, si determina dalla ricevuta più recente tra i tentativi di invio
+ * (invoice.invii), letta dalle ricevute archiviate su questo dispositivo.
  * Una fattura mai inviata o senza ricevute ancora arrivate risulta 'in-attesa'.
  * @returns {Promise<{ stato: 'accettata'|'scartata'|'in-attesa', data: string|null }>}
  */
@@ -389,6 +401,8 @@ export async function statoSdiFattura(invoice, config) {
 
   const invii = invoice?.invii ?? [];
   if (invii.length === 0) return { stato: 'in-attesa', data: null };
+  const registrato = invii.at(-1).esitoSdi;
+  if (registrato?.stato) return { stato: registrato.stato, data: registrato.data ?? null };
 
   const perProgressivo = await Promise.all(invii.map(({ progressivoInvio }) => {
     const prefisso = generaNomeFileXml(config.fornitore, progressivoInvio).replace(/\.xml$/i, '');
@@ -411,6 +425,80 @@ export async function listaTutteRicevute(percorsoArchivio) {
   return listaRicevuteArchivio(percorsoArchivio, '');
 }
 
+/** Schede della Cronologia PEC: invii delle fatture salvate + ricevute archiviate su questo dispositivo. */
+export async function cronologiaPec(config) {
+  // Idempotente: riporta nelle fatture gli esiti delle ricevute presenti qui, così la vista e gli altri dispositivi concordano.
+  await registraEsitiSdi(config).catch(() => {});
+  const mesi = await listMesiFatturati();
+  const fatture = await Promise.all(mesi.map((m) => getInvoice(m.anno, m.mese, m.clienteId)));
+  const invii = fatture.flatMap((f, i) => (f?.invii ?? []).map((invio) => ({
+    ...invio, anno: mesi[i].anno, mese: mesi[i].mese, clienteId: mesi[i].clienteId,
+  }))).sort((a, b) => b.dataInvio.localeCompare(a.dataInvio));
+  const ricevute = await listaTutteRicevute(config.sdi.percorsoArchivio);
+  return raggruppaCronologia(invii, ricevute, config.fornitore);
+}
+
+const INTERVALLO_RECUPERO_MS = 60 * 60 * 1000;
+let ultimoRecupero = 0;
+
+/**
+ * Fatture dati importati da un altro dispositivo hanno invii ma non le ricevute (l'archivio è
+ * locale) e il controllo normale non le cerca più (messaggi già letti, invii oltre la finestra).
+ * Se ci sono schede "in attesa", rilegge la casella dal loro invio più vecchio senza toccarla.
+ * Al massimo una volta l'ora, salvo `forza`.
+ */
+export async function recuperaRicevuteArretrate(config, { forza = false } = {}) {
+  if (!forza && Date.now() - ultimoRecupero < INTERVALLO_RECUPERO_MS) return { nuove: 0 };
+  const dal = dalInvioPiuVecchioInAttesa(await cronologiaPec(config));
+  if (!dal) return { nuove: 0 };
+  ultimoRecupero = Date.now();
+  return controllaRicevuteSdi(config.pec, config.sdi.percorsoArchivio, config, { dal });
+}
+
+/** Data (giorno prima, per i fusi) dell'invio più vecchio ancora senza ricevute, o null. */
+export function dalInvioPiuVecchioInAttesa(schede) {
+  const date = schede.filter((s) => s.stato === 'in-attesa').map((s) => new Date(s.dataInvio).getTime());
+  return date.length ? new Date(Math.min(...date) - 24 * 60 * 60 * 1000) : null;
+}
+
+// Stato di un singolo invio dalle ricevute archiviate qui (legate dal progressivo nel nome file).
+function valutaInvio(invio, ricevute, fornitore) {
+  const prefisso = `${generaNomeFileXml(fornitore, invio.progressivoInvio).replace(/\.xml$/i, '')}_`;
+  const proprie = ricevute.filter((r) => r.nomeFile.startsWith(prefisso))
+    .sort((a, b) => a.data.localeCompare(b.data));
+  const ultima = [...proprie].reverse().find((r) => TIPI_ACCETTAZIONE.has(r.tipo) || r.tipo === 'NS' || r.tipo === 'MC');
+  let stato = 'in-attesa';
+  if (invio.esito === 'errore-invio') stato = 'errore-invio';
+  else if (ultima) stato = TIPI_ACCETTAZIONE.has(ultima.tipo) ? 'accettata' : 'scartata';
+  return { stato, proprie, ultima };
+}
+
+/**
+ * Scrive nella fattura l'esito SDI (`invii[].esitoSdi`) degli invii che hanno una ricevuta di
+ * accettazione o scarto archiviata qui e ancora non lo riportano: gli altri dispositivi lo
+ * leggono con la sincronizzazione senza interrogare la PEC. Non sovrascrive un esito già scritto.
+ * @returns {Promise<number>} invii aggiornati
+ */
+export async function registraEsitiSdi(config) {
+  const ricevute = await listaTutteRicevute(config.sdi.percorsoArchivio);
+  if (!ricevute.length) return 0;
+  let aggiornati = 0;
+  for (const m of await listMesiFatturati()) {
+    const fattura = await getInvoice(m.anno, m.mese, m.clienteId);
+    let modificata = false;
+    for (const invio of fattura?.invii ?? []) {
+      if (invio.esitoSdi || invio.esito === 'errore-invio') continue;
+      const { stato, ultima } = valutaInvio(invio, ricevute, config.fornitore);
+      if (stato !== 'accettata' && stato !== 'scartata') continue;
+      invio.esitoSdi = { stato, tipo: ultima.tipo, data: ultima.data, ...(ultima.errori?.length && { errori: ultima.errori }) };
+      modificata = true;
+      aggiornati += 1;
+    }
+    if (modificata) await saveInvoice(m.anno, m.mese, m.clienteId, fattura);
+  }
+  return aggiornati;
+}
+
 /**
  * Una scheda per fattura (anno/mese/cliente): lo stato è quello dell'ultimo invio, perché
  * un rinvio sostituisce i tentativi precedenti (scartati o senza risposta); questi restano
@@ -420,14 +508,12 @@ export async function listaTutteRicevute(percorsoArchivio) {
  */
 export function raggruppaCronologia(invii, ricevute, fornitore) {
   const perInvio = invii.map((invio) => {
-    const prefisso = `${generaNomeFileXml(fornitore, invio.progressivoInvio).replace(/\.xml$/i, '')}_`;
-    const proprie = ricevute.filter((r) => r.nomeFile.startsWith(prefisso))
-      .sort((a, b) => a.data.localeCompare(b.data));
-    const ultima = [...proprie].reverse().find((r) => TIPI_ACCETTAZIONE.has(r.tipo) || r.tipo === 'NS' || r.tipo === 'MC');
-    let stato = 'in-attesa';
-    if (invio.esito === 'errore-invio') stato = 'errore-invio';
-    else if (ultima) stato = TIPI_ACCETTAZIONE.has(ultima.tipo) ? 'accettata' : 'scartata';
-    return { ...invio, stato, ricevute: proprie };
+    const { stato, proprie, ultima } = valutaInvio(invio, ricevute, fornitore);
+    // Esito registrato nella fattura da un altro dispositivo: ha priorità e, senza i file
+    // locali, fornisce data ed errori alla scheda.
+    const registrato = invio.esitoSdi?.stato && invio.esito !== 'errore-invio' ? invio.esitoSdi : null;
+    const ricevuteScheda = proprie.length || !registrato ? proprie : [{ tipo: registrato.tipo, data: registrato.data, errori: registrato.errori }];
+    return { ...invio, stato: registrato?.stato ?? stato, ricevute: ricevuteScheda, ultimaRicevuta: ultima ?? null };
   }).sort((a, b) => b.dataInvio.localeCompare(a.dataInvio));
 
   const perFattura = new Map();
@@ -518,8 +604,10 @@ export function avviaPollingSdi(getConfig, minuti) {
 export async function controllaRicevuteSePossibile(getConfig) {
   const config = await getConfig();
   if (!config.sdi.pollingAbilitato) return;
-  if (!(await inAttesaRispostaRecente(config))) return;
-  await controllaRicevuteSdi(config.pec, config.sdi.percorsoArchivio, config);
+  // Ricevute già archiviate qui (es. dal desktop) ma non ancora riportate nella fattura sincronizzata.
+  await registraEsitiSdi(config).catch((err) => sdiLogger.warn('Registrazione esiti SDI non riuscita', { err: err.message }));
+  if (await inAttesaRispostaRecente(config)) await controllaRicevuteSdi(config.pec, config.sdi.percorsoArchivio, config);
+  await recuperaRicevuteArretrate(config);
 }
 
 export function fermaPollingSdi() {

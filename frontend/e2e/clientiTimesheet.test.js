@@ -28,6 +28,20 @@ test('clienti: nuovo cliente compilato dalla UI e salvato', async () => {
   ui.verificaNessunErrore();
 });
 
+test('clienti: codice PA di 6 caratteri accettato, con avviso che la fattura PA non è supportata', async () => {
+  const { page } = ui;
+  await ui.vai('/clienti');
+  await page.getByRole('button', { name: '+ Aggiungi cliente' }).click();
+  await campo(page, 'Denominazione').fill('Ente Esempio UI');
+  await campo(page, 'Partita IVA').fill('11223344557');
+  await campo(page, 'Codice destinatario SDI').fill('UFABCD');
+  await page.getByText('formato fattura PA non è supportato').waitFor();
+  await page.getByRole('button', { name: 'Salva', exact: true }).click();
+  await page.waitForTimeout(700);
+  assert.equal((await clienti()).find((c) => c.denominazione === 'Ente Esempio UI')?.codiceDestinatarioSdi, 'UFABCD');
+  ui.verificaNessunErrore();
+});
+
 test('clienti imprevisto: P.IVA non valida mostra errore e non salva nulla', async () => {
   const { page } = ui;
   const prima = (await clienti()).length;

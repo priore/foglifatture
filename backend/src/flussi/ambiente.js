@@ -18,6 +18,7 @@ const MODULI = {
   templates: ['templateRoutes', '../routes/templateRoutes.js'],
   sistema: ['sistemaRoutes', '../routes/sistemaRoutes.js'],
   cartelleCloud: ['cartelleCloudRoutes', '../routes/cartelleCloudRoutes.js'],
+  cloud: ['cloudRoutes', '../routes/cloudRoutes.js'],
 };
 const API = { cartelleCloud: 'cartelle-cloud' };
 
@@ -35,10 +36,12 @@ export async function creaAmbiente({ route = ['config', 'timesheet', 'invoice', 
   process.env.FOGLIFATTURE_ID_DISPOSITIVO = path.join(radice, 'dispositivo.json');
 
   const store = await import('../lib/jsonStore.js');
+  const { rispostaErroreClient, corpoPredefinito } = await import('../lib/erroriHttp.js');
   store.setDataDir(dati);
   const { default: express } = await import('express');
   const app = express();
   app.use(express.json());
+  app.use(corpoPredefinito);
   for (const nome of route) {
     const [esportato, file] = MODULI[nome];
     app.use(`/api/${API[nome] ?? nome}`, (await import(file))[esportato]);
@@ -51,7 +54,10 @@ export async function creaAmbiente({ route = ['config', 'timesheet', 'invoice', 
     app.use(express.static(dist));
     app.get('/{*splat}', (_req, res) => res.sendFile(path.join(dist, 'index.html')));
   }
-  app.use((err, _req, res, _next) => res.status(500).json({ errore: err.message }));
+  app.use((err, _req, res, _next) => {
+    const client = rispostaErroreClient(err);
+    res.status(client?.stato ?? 500).json({ errore: client?.errore ?? err.message });
+  });
 
   const server = await new Promise((ok) => { const s = app.listen(0, '127.0.0.1', () => ok(s)); });
   const base = `http://127.0.0.1:${server.address().port}`;

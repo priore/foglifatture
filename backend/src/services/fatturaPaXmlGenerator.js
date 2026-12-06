@@ -28,23 +28,27 @@ function aggiungiGiorni(dataIso, giorni) {
 
 // DatiPagamento solo se la fattura ha il blocco `pagamento` congelato alla generazione:
 // fatture senza (config senza IBAN, o generate prima di questa funzione) restano identiche.
-function datiPagamentoXml(fattura) {
+function datiPagamentoXml(fattura, importoTotale) {
   const p = fattura.pagamento;
   if (!p || p.modalita === 'BTC' || (MODALITA_CON_IBAN.has(p.modalita) && !p.iban)) return '';
   const scadenza = fattura.dataScadenzaPagamento ?? aggiungiGiorni(fattura.data, p.giorniScadenza);
-  const righe = [
+  // Rate (TP01): un DettaglioPagamento per rata con scadenza e importo propri; senza, pagamento unico (TP02).
+  // Pagamento unico: ImportoTotaleDocumento (imponibile più rivalsa INPS; il bollo resta a carico del professionista).
+  const rate = fattura.rate?.length ? fattura.rate : [{ scadenza, importo: importoTotale }];
+  const dettaglio = (r) => [
     p.intestatario ? `<Beneficiario>${escapeXml(p.intestatario)}</Beneficiario>` : '',
     `<ModalitaPagamento>${escapeXml(p.modalita)}</ModalitaPagamento>`,
-    `<DataScadenzaPagamento>${escapeXml(scadenza)}</DataScadenzaPagamento>`,
-    `<ImportoPagamento>${formattaImporto(fattura.imponibile)}</ImportoPagamento>`,
+    `<DataScadenzaPagamento>${escapeXml(r.scadenza)}</DataScadenzaPagamento>`,
+    `<ImportoPagamento>${formattaImporto(r.importo)}</ImportoPagamento>`,
     MODALITA_CON_IBAN.has(p.modalita) && p.istitutoFinanziario ? `<IstitutoFinanziario>${escapeXml(p.istitutoFinanziario)}</IstitutoFinanziario>` : '',
     MODALITA_CON_IBAN.has(p.modalita) ? `<IBAN>${escapeXml(p.iban)}</IBAN>` : '',
-  ].filter(Boolean).map((r) => `        ${r}`).join('\n');
+  ].filter(Boolean).map((riga) => `        ${riga}`).join('\n');
+  const dettagli = rate.map((r) => `      <DettaglioPagamento>
+${dettaglio(r)}
+      </DettaglioPagamento>`).join('\n');
   return `    <DatiPagamento>
-      <CondizioniPagamento>TP02</CondizioniPagamento>
-      <DettaglioPagamento>
-${righe}
-      </DettaglioPagamento>
+      <CondizioniPagamento>${fattura.rate?.length ? 'TP01' : 'TP02'}</CondizioniPagamento>
+${dettagli}
     </DatiPagamento>\n`;
 }
 
@@ -96,14 +100,6 @@ export function generaXmlFatturaPA(dati) {
     ? causaliEstere.map((c) => `\n        <Causale>${escapeXml(c)}</Causale>`).join('')
     : '';
 
-  // Valuta fattura: congelata alla generazione; null/assente = EUR.
-  // Se diversa da EUR: <Divisa> con il codice ISO, <Causale> con il controvalore in EUR (DPR 633/72 art. 13 c. 4).
-  const valutaFattura = fattura.valutaFattura ?? null;
-  const divisa = valutaFattura?.codice ?? 'EUR';
-  const causaleValuta = (valutaFattura && valutaFattura.codice !== 'EUR')
-    ? `\n        <Causale>Controvalore in EUR: ${formattaImporto(fattura.imponibile)} EUR (cambio ${escapeXml(String(valutaFattura.cambio))} ${escapeXml(valutaFattura.codice)}/EUR del ${escapeXml(valutaFattura.dataQuotazione ?? '')}, fonte: ${escapeXml(valutaFattura.fonte ?? 'Banca d\'Italia')})</Causale>`
-    : '';
-
   // TD04 (nota di credito): `fatturaOrigine` {numero, data} è il documento stornato, riportato in
   // DatiFattureCollegate. Importi positivi: il segno è dato dal tipo documento.
   const tipoDocumento = fattura.tipoDocumento ?? 'TD01';
@@ -126,6 +122,14 @@ export function generaXmlFatturaPA(dati) {
   // Il bollo resta a carico del professionista: non sommato al totale.
   const rivalsaInps = fattura.rivalsaInps ?? 0;
   const importoTotale = Number((fattura.imponibile + rivalsaInps).toFixed(2));
+
+  // Valuta fattura (congelata alla generazione; null/assente = EUR). Gli importi dell'app sono sempre in euro (tariffa,
+  // incassi, calcolo forfettario), quindi Divisa resta EUR e il corrispettivo nella valuta estera va in Causale con cambio,
+  // data e fonte: una Divisa estera con importi in euro dichiarerebbe cifre sbagliate.
+  const valutaFattura = fattura.valutaFattura ?? null;
+  const causaleValuta = (valutaFattura && valutaFattura.codice !== 'EUR')
+    ? `\n        <Causale>Corrispettivo pari a ${formattaImporto(Math.round(importoTotale * Number(valutaFattura.cambio) * 100) / 100)} ${escapeXml(valutaFattura.codice)} al cambio ${Number(Number(valutaFattura.cambio).toFixed(6))} ${escapeXml(valutaFattura.codice)}/EUR del ${escapeXml(valutaFattura.dataQuotazione ?? '')} (fonte: ${escapeXml(valutaFattura.fonte ?? 'Banca d\'Italia')})</Causale>`
+    : '';
 
   const datiCassaPrevidenzialeXml = rivalsaInps > 0
     ? `        <DatiCassaPrevidenziale>
@@ -198,7 +202,7 @@ export function generaXmlFatturaPA(dati) {
     <DatiGenerali>
       <DatiGeneraliDocumento>
         <TipoDocumento>${tipoDocumento}</TipoDocumento>
-        <Divisa>${escapeXml(divisa)}</Divisa>
+        <Divisa>EUR</Divisa>
         <Data>${escapeXml(fattura.data)}</Data>
         <Numero>${escapeXml(fattura.numero)}</Numero>
 ${datiBollo}${datiCassaPrevidenzialeXml}        <ImportoTotaleDocumento>${formattaImporto(importoTotale)}</ImportoTotaleDocumento>
@@ -224,7 +228,7 @@ ${altriDatiInvCont}      </DettaglioLinee>
         <Imposta>0.00</Imposta>
       </DatiRiepilogo>
     </DatiBeniServizi>
-${datiPagamentoXml(fattura)}  </FatturaElettronicaBody>
+${datiPagamentoXml(fattura, importoTotale)}  </FatturaElettronicaBody>
 </ns2:FatturaElettronica>
 `;
 }

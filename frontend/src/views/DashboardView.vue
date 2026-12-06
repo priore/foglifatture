@@ -1,6 +1,7 @@
 <script setup>
 import { annoSelezionato } from '../composables/useAnnoSelezionato.js';
 import { chiediConferma } from '../composables/useConferma.js';
+import { registro } from '../registroEstensioni.js';
 import SelectField from '../components/common/SelectField.vue';
 import DateField from '../components/common/DateField.vue';
 // Dashboard regime forfettario: compenso cumulato annuo vs soglia, previsione imposta,
@@ -807,6 +808,7 @@ function ripristinaLayout() {
             <router-link to="/importa-storico?passo=2&da=1" class="btn btn-ok azione-testata">Importa CSV pagamenti</router-link>
           </div>
           <div class="card-body" style="display:flex;flex-direction:column;flex:1">
+            <component :is="registro.fattureSolleciti" v-if="registro.fattureSolleciti" :fatture="fattureAperte" />
             <p v-if="!fattureAperte.length" class="note-legal">Nessuna fattura in attesa di incasso.</p>
             <table v-else class="data-table tabella-incasso lista-scroll">
               <thead>
@@ -1443,6 +1445,8 @@ function ripristinaLayout() {
 .input-incasso { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 4px 8px; font-size: .78rem; background: var(--ground); color: var(--ink); font-family: inherit; }
 .input-importo-incasso { width: 90px; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 4px 8px; font-size: .78rem; background: var(--ground); color: var(--ink); font-family: inherit; }
 .tabella-incasso td:first-child { white-space: normal; }
+.tabella-incasso { width: 100%; }
+.tabella-incasso td:nth-child(2) .scadenza-sotto { display: block; padding-left: 0; margin-top: 4px; }
 .badge-parziale { margin-left: 8px; font-size: .75rem; font-weight: 600; color: var(--warn); background: var(--warn-bg); border-radius: var(--radius-pill); padding: 2px 8px; }
 
 .mini-stat-row { display: flex; gap: 12px; margin-top: 16px; }

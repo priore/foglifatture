@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { validaParametriChiave } from '../lib/parametriPercorso.js';
 import { getConfig } from '../services/configService.js';
 import { getTimesheet, calcolaRiepilogo } from '../services/timesheetService.js';
 import { calcolaCompenso, calcolaBollo, getInvoice, saveInvoice, prossimoNumeroFattura, prossimoNumeroInSequenza, prossimoProgressivoInvio, verificaIntegritaNumerazione, verificaSequenzaPerEmissione, listMesiFatturati, impostaScadenzaPagamento, arricchisciStatoPagamento } from '../services/invoiceService.js';
@@ -6,14 +7,15 @@ import { registraNumero } from '../services/numerazioneService.js';
 import { previsioneSoglia, tutteLeFattureRisolte, ricaviAnnoCassa } from '../services/forfettarioService.js';
 import { regoleAnno } from '../services/regoleFiscaliService.js';
 import { generaXmlFatturaPA, generaNomeFileXml } from '../services/fatturaPaXmlGenerator.js';
-import { validaDatiFatturaPA } from '../services/fatturaPaXmlValidator.js';
-import { costruisciPagamento } from '../lib/pagamento.js';
+import { validaDatiFatturaPA, eUfficioPA, ERRORE_CLIENTE_PA } from '../services/fatturaPaXmlValidator.js';
+import { costruisciPagamento, normalizzaRate } from '../lib/pagamento.js';
 import { trattamentoCliente } from '../services/clienteEsteroService.js';
 import { inviaFatturaViaPec } from '../services/pecService.js';
 import { emettiNotaCredito, fatturaDaNotaCredito } from '../services/notaCreditoService.js';
 import { listaRicevutePerFattura, statoSdiFattura } from '../services/sdiRicevuteService.js';
 
 export const invoiceRoutes = Router();
+validaParametriChiave(invoiceRoutes);
 
 // Esito della scansione della sequenza (la stessa che blocca l'emissione), per mostrarlo prima di emettere.
 invoiceRoutes.get('/sequenza', async (req, res) => {
@@ -140,6 +142,8 @@ invoiceRoutes.post('/:anno/:mese/:clienteId/genera', inCoda(async (req, res) => 
   const config = await getConfig();
   const cliente = risolviCliente(config, clienteId);
   if (!cliente) return clienteNonTrovato(res);
+  // Prima della numerazione: una fattura che non potrà mai partire non deve consumare un numero.
+  if (eUfficioPA(cliente)) return res.status(422).json({ errore: ERRORE_CLIENTE_PA });
 
   const manuale = req.body.importo != null;
   let compenso, oreTotali, tariffaOraria, descrizioneDefault;
@@ -211,6 +215,17 @@ invoiceRoutes.post('/:anno/:mese/:clienteId/genera', inCoda(async (req, res) => 
     }
   }
 
+  // Rate congelate alla generazione. Senza `rate` nel corpo restano quelle della fattura esistente, finché tornano
+  // col nuovo netto: se l'importo cambia senza nuove rate si torna al pagamento unico.
+  let rate = null;
+  if (req.body.rate !== undefined) {
+    try { rate = normalizzaRate(req.body.rate, compenso.nettoAPagare, data); } catch (err) { return res.status(400).json({ errore: err.message }); }
+    // Senza IBAN né indirizzo BTC la fattura non ha dati di pagamento: le rate non comparirebbero da nessuna parte.
+    if (rate && !costruisciPagamento(config, cliente)) return res.status(400).json({ errore: 'Per il pagamento a rate configura prima IBAN o indirizzo Bitcoin in Impostazioni' });
+  } else {
+    try { rate = normalizzaRate(esistente?.rate, compenso.nettoAPagare, data); } catch { /* non tornano più: pagamento unico */ }
+  }
+
   // Controllo soglia FP-028 + FP-002: avviso vicino all'80%, blocco+conferma oltre 85k, blocco+conferma sopra 100k.
   // Salta il controllo se la fattura è già esistente (rigenerazione) o se l'utente ha già confermato.
   if (!esistente && !req.body.confermaSoglia) {
@@ -256,6 +271,7 @@ invoiceRoutes.post('/:anno/:mese/:clienteId/genera', inCoda(async (req, res) => 
     dataPagamento: esistente?.dataPagamento ?? null,
     pagamenti: esistente?.pagamenti ?? [],
     dataScadenzaPagamento: esistente?.dataScadenzaPagamento ?? null,
+    rate,
     // Congelati al momento della generazione, come oreTotali/tariffaOraria: la clausola
     // di ammissione pagamento BTC (art.1197 c.c.) è pattuita all'emissione, non va letta
     // live da cliente ad ogni download XML/PDF — l'XML già trasmesso a SDI è immutabile
@@ -276,8 +292,9 @@ invoiceRoutes.post('/:anno/:mese/:clienteId/genera', inCoda(async (req, res) => 
       return {
         codice,
         cambio,
-        fonte: req.body.valutaFonte ?? 'Banca d\'Italia',
-        dataQuotazione: req.body.valutaDataQuotazione ?? data,
+        // Finiscono in una Causale XML (massimo 200 caratteri): fonte breve, data solo ISO.
+        fonte: String(req.body.valutaFonte || 'Banca d\'Italia').slice(0, 40),
+        dataQuotazione: /^\d{4}-\d{2}-\d{2}$/.test(req.body.valutaDataQuotazione ?? '') ? req.body.valutaDataQuotazione : data,
       };
     })(),
     // Congelato alla generazione: Natura IVA, diciture e dati anagrafici per clienti esteri.
@@ -395,6 +412,8 @@ invoiceRoutes.post('/:anno/:mese/:clienteId/nota-credito', async (req, res) => {
   const { anno, mese, clienteId } = req.params;
   if (req.body.conferma !== true) return res.status(400).json({ errore: 'Conferma esplicita richiesta' });
   const config = await getConfig();
+  // Anche la nota di credito consuma un numero della sequenza: stesso blocco dell'emissione.
+  if (eUfficioPA(risolviCliente(config, clienteId))) return res.status(422).json({ errore: ERRORE_CLIENTE_PA });
   const invoice = await getInvoice(Number(anno), Number(mese), clienteId);
   if (!invoice) return res.status(404).json({ errore: 'Fattura non trovata' });
   const { stato } = await statoSdiFattura(invoice, config);

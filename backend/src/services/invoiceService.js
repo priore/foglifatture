@@ -1,8 +1,10 @@
 // Calcolo e archiviazione della Fattura Pro-Forma: ore * tariffa oraria + bollo virtuale condizionale.
+import { verificaChiaveMese } from '../lib/parametriPercorso.js';
 import { randomBytes } from 'node:crypto';
 import { readJson, writeJson, listKeys, listEstranei, listNomi } from '../lib/jsonStore.js';
 import { leggiRegistro, registraNumero, liberaPrenotazioniOrfane, FILE_REGISTRO } from './numerazioneService.js';
 import { sincronizzaPrimaDiEmettere } from '../lib/cloudHook.js';
+import { chiaveNumero, progressivoNumero, progressiviSequenza } from '../lib/numeroFattura.js';
 
 // Nome valido di un file in invoices/: anno-mese-clienteId. Altro (copie in conflitto dei
 // provider cloud, file estranei) non è una fattura e va segnalato, non letto.
@@ -13,6 +15,7 @@ function chiaveMese(anno, mese, clienteId) {
 }
 
 function percorsoFile(anno, mese, clienteId) {
+  verificaChiaveMese(anno, mese, clienteId); // anche per chi non passa dalle rotte: import XML, strumenti AI/MCP
   return `invoices/${chiaveMese(anno, mese, clienteId)}.json`;
 }
 
@@ -123,9 +126,10 @@ export async function prossimoNumeroInSequenza() {
 }
 
 async function ultimoNumeroEmesso() {
-  const numeri = (await tutteLeFatture()).map((f) => Number(f.numero));
-  return Math.max(0, ...numeri, (await leggiRegistro()).ultimoNumero);
+  return Math.max(0, ...progressiviSequenza(await tutteLeFatture()), (await leggiRegistro()).ultimoNumero);
 }
+
+const progressivoDi = (documento) => progressivoNumero(documento.numero, documento.anno);
 
 // Legge tutte le fatture esistenti (tutti i mesi, tutti i clienti), ordinate per numero
 // progressivo. clienteId viene letto dal contenuto della fattura deserializzata (dove
@@ -138,12 +142,12 @@ async function tutteLeFatture() {
   );
   // Le note di credito condividono la sequenza numerica (progressivo unico per P.IVA).
   const note = fatture.filter((f) => f?.notaCredito).map((f) => ({ ...f.notaCredito, anno: f.anno, mese: f.mese, clienteId: f.clienteId, nota: true }));
-  return [...fatture.filter(Boolean), ...note].sort((a, b) => Number(a.numero) - Number(b.numero));
+  return [...fatture.filter(Boolean), ...note].sort((a, b) => progressivoDi(a) - progressivoDi(b));
 }
 
 // Numeri già usati (fatture e note di credito): l'emissione si blocca se la sequenza ne ha di duplicati.
 export async function numeriInUso() {
-  return new Set((await tutteLeFatture()).map((d) => Number(d.numero)).filter(Number.isFinite));
+  return new Set((await tutteLeFatture()).map((d) => chiaveNumero(d.numero)));
 }
 
 // ProgressivoInvio SDI: a differenza del numero fattura (che identifica il documento
@@ -179,7 +183,8 @@ export async function verificaIntegritaNumerazione(anno, mese, clienteId, numero
   // fatture più recenti di altri clienti possono essere state generate nel frattempo —
   // a differenza del caso a singolo cliente, "riusare il proprio numero" non coincide
   // più sempre con "essere l'ultimo della sequenza").
-  if (fatturaCorrente && String(fatturaCorrente.numero) === String(numero)) {
+  const richiesto = chiaveNumero(numero);
+  if (fatturaCorrente && chiaveNumero(fatturaCorrente.numero) === richiesto) {
     return { valido: true };
   }
 
@@ -187,7 +192,7 @@ export async function verificaIntegritaNumerazione(anno, mese, clienteId, numero
     (f) => f.nota || !(f.anno === anno && f.mese === mese && f.clienteId === clienteId)
   );
 
-  const duplicato = fatture.find((f) => String(f.numero) === String(numero));
+  const duplicato = fatture.find((f) => chiaveNumero(f.numero) === richiesto);
   if (duplicato) {
     return {
       valido: false,
@@ -195,16 +200,16 @@ export async function verificaIntegritaNumerazione(anno, mese, clienteId, numero
     };
   }
 
-  const ultimoNumero = Math.max(0, ...fatture.map((f) => Number(f.numero)), (await leggiRegistro()).ultimoNumero);
+  const ultimoNumero = Math.max(0, ...progressiviSequenza(fatture), (await leggiRegistro()).ultimoNumero);
   if (ultimoNumero === 0) {
-    if (String(numero) !== '1') {
+    if (richiesto !== 1) {
       return { valido: false, errore: `Prima fattura: il numero deve essere 1, non ${numero}` };
     }
     return { valido: true };
   }
 
   const atteso = ultimoNumero + 1;
-  if (Number(numero) !== atteso) {
+  if (richiesto !== atteso) {
     return { valido: false, errore: `Numero fattura non sequenziale: atteso ${atteso}, ricevuto ${numero}` };
   }
 
@@ -222,12 +227,14 @@ export async function scansionaSequenza() {
   const perNumero = new Map();
   for (const d of documenti) {
     const etichetta = `${d.nota ? 'nota di credito ' : ''}${d.anno}-${String(d.mese).padStart(2, '0')} cliente ${d.clienteId}`;
-    perNumero.set(Number(d.numero), [...(perNumero.get(Number(d.numero)) ?? []), etichetta]);
+    const chiave = chiaveNumero(d.numero);
+    perNumero.set(chiave, [...(perNumero.get(chiave) ?? []), etichetta]);
   }
   const duplicati = [...perNumero].filter(([, docs]) => docs.length > 1).map(([numero, docs]) => ({ numero, documenti: docs }));
-  const massimo = Math.max(0, ...perNumero.keys());
-  const buchi = Array.from({ length: massimo }, (_, i) => i + 1).filter((n) => !perNumero.has(n));
-  const inAttesa = Object.keys(registro.numeri).map(Number).filter((n) => !perNumero.has(n)).sort((a, b) => a - b);
+  const usati = new Set(progressiviSequenza(documenti));
+  const massimo = Math.max(0, ...usati);
+  const buchi = Array.from({ length: massimo }, (_, i) => i + 1).filter((n) => !usati.has(n));
+  const inAttesa = Object.keys(registro.numeri).map(Number).filter((n) => Number.isFinite(n) && !usati.has(n)).sort((a, b) => a - b);
   const registroConflitto = nomiRadice.filter((n) => n.startsWith(FILE_REGISTRO) && n !== FILE_REGISTRO);
   return { ok: !duplicati.length && !estranei.length && !registroConflitto.length, duplicati, estranei, registroConflitto, buchi, inAttesa };
 }
@@ -242,13 +249,14 @@ export async function riparaDuplicati() {
   const chiavi = await listMesiFatturati();
   const fatture = (await Promise.all(chiavi.map(({ anno, mese, clienteId }) => getInvoice(anno, mese, clienteId)))).filter(Boolean);
   const documenti = fatture.flatMap((f) => [{ f, d: f, nota: false }, ...(f.notaCredito ? [{ f, d: f.notaCredito, nota: true }] : [])]);
-  const perNumero = Map.groupBy(documenti, ({ d }) => Number(d.numero));
-  let massimo = Math.max((await leggiRegistro()).ultimoNumero, ...perNumero.keys());
+  const perNumero = Map.groupBy(documenti, ({ d }) => chiaveNumero(d.numero));
+  let massimo = Math.max((await leggiRegistro()).ultimoNumero, ...progressiviSequenza(documenti.map(({ f, d }) => ({ numero: d.numero, anno: f.anno }))));
   const priorita = ({ f, d, nota }) => [giaUscito(d) ? 0 : 1, f.anno * 100 + f.mese, f.clienteId, nota ? 1 : 0];
   const confronta = (a, b) => { const [pa, pb] = [priorita(a), priorita(b)]; const i = pa.findIndex((v, k) => v !== pb[k]); return i < 0 ? 0 : pa[i] < pb[i] ? -1 : 1; };
   const riparati = [];
   for (const [numero, gruppo] of perNumero) {
-    if (gruppo.length < 2) continue;
+    // I numeri composti vengono dallo storico, già emesso: non si rinumerano (il doppione resta e blocca).
+    if (gruppo.length < 2 || typeof numero !== 'number') continue;
     gruppo.sort(confronta);
     const [vincitore, ...altri] = gruppo;
     await registraNumero(numero, { anno: vincitore.f.anno, mese: vincitore.f.mese, clienteId: vincitore.f.clienteId, nota: vincitore.nota, riassegna: true });
@@ -272,7 +280,7 @@ export async function verificaSequenzaPerEmissione() {
     return { ok: false, errore: err.message };
   }
   const riparati = await riparaDuplicati();
-  await liberaPrenotazioniOrfane((await tutteLeFatture()).map((d) => Number(d.numero)));
+  await liberaPrenotazioniOrfane(progressiviSequenza(await tutteLeFatture()));
   const scan = await scansionaSequenza();
   if (scan.ok) return { ok: true, scan, riparati };
   const parti = [];

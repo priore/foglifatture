@@ -112,3 +112,29 @@ test('cassa: i ricavi dell\'anno nel dashboard riflettono gli incassi', async ()
   assert.equal(d.stato, 200);
   assert.ok(JSON.stringify(d.corpo).length > 50);
 });
+
+test('CSV della banca: preselezione solo con importo uguale al residuo, mai la stessa fattura preselezionata due volte', async () => {
+  // Mappatura già salvata per queste intestazioni: nessuna chiamata AI dalla sandbox.
+  const { writeJson, readJson } = await import('../lib/jsonStore.js');
+  const { createHash } = await import('node:crypto');
+  // Firma salvata dalle versioni che dividevano l'intestazione solo sulle virgole: deve restare valida.
+  const firma = createHash('sha256').update('data;importo;causale').digest('hex');
+  await writeJson('pagamentiMappingColonne.json', { [firma]: { colonnaData: 0, colonnaImporto: 1, colonnaDescrizione: 2 } });
+
+  const apertaMar = (await aperte()).find((f) => f.mese === 3 && f.clienteId === CLI.it);
+  const uguale = apertaMar.residuo.toFixed(2).replace('.', ','); // importo in formato italiano
+  const csv = `Data;Importo;Causale\n${ANNO}-05-20;${uguale};bonifico bis\n${ANNO}-05-10;${uguale};bonifico\n${ANNO}-05-11;0,37;rimborso\n`;
+  const fd = new FormData();
+  fd.append('file', new Blob([csv]), 'banca.csv');
+  const r = await amb.api('POST', `${F}/pagamenti/analizza-csv`, fd);
+  assert.equal(r.stato, 200, r.testo.slice(0, 200));
+  assert.deepEqual(Object.keys(await readJson('pagamentiMappingColonne.json', {})), [firma], 'mappatura non letta dalla cache: è partita una chiamata AI');
+  const [bis, primo, piccolo] = r.corpo.proposte;
+  assert.deepEqual([primo.fattura?.mese, primo.fattura?.clienteId], [3, CLI.it]);
+  assert.equal(bis.fattura, null);
+  assert.equal(piccolo.fattura, null);
+  const tre = (p) => (p.candidati ?? []).findIndex((c) => c.mese === 3 && c.clienteId === CLI.it);
+  for (const p of [bis, piccolo]) {
+    assert.equal(tre(p), p.candidati.length - 1, 'la fattura già coperta resta selezionabile, in fondo');
+  }
+});

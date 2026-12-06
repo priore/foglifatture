@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { readJson, writeJson } from '../lib/jsonStore.js';
+import { chiaveNumero, progressivoNumero } from '../lib/numeroFattura.js';
 import { ConflittoRev } from '../lib/cloudProviders.js';
 import { remotoPerNumerazione } from '../lib/cloudHook.js';
 
@@ -43,12 +44,16 @@ export async function leggiRegistro() {
 // Le registrazioni dello stesso processo si serializzano: leggi-modifica-scrivi non è atomico.
 let coda = Promise.resolve();
 
-const normalizza = (registro) => ({ ...REGISTRO_VUOTO, ...registro, numeri: registro?.numeri ?? {} });
+// La chiave «NaN» è il residuo di un difetto sui numeri composti: si scarta.
+const normalizza = (registro) => {
+  const { NaN: _residuo, ...numeri } = registro?.numeri ?? {};
+  return { ...REGISTRO_VUOTO, ...registro, ultimoNumero: registro?.ultimoNumero ?? 0, numeri };
+};
 
 // Aggiunge il numero al registro in memoria. Lo stesso numero per lo stesso documento (rigenerazione) è
 // idempotente (false: niente da scrivere); per un documento diverso è un errore e il numero non si riusa mai.
 async function prenota(registro, numero, { anno, mese, clienteId, nota, riassegna = false }) {
-  const chiave = String(numero);
+  const chiave = String(chiaveNumero(numero));
   const presente = registro.numeri[chiave];
   if (presente) {
     if (presente.anno === anno && presente.mese === mese && presente.clienteId === clienteId && Boolean(presente.nota) === nota) return false;
@@ -58,7 +63,7 @@ async function prenota(registro, numero, { anno, mese, clienteId, nota, riassegn
     anno, mese, clienteId, ...(nota ? { nota: true } : {}),
     idDispositivo: await idDispositivo(), data: new Date().toISOString(),
   };
-  registro.ultimoNumero = Math.max(registro.ultimoNumero, Number(numero));
+  registro.ultimoNumero = Math.max(registro.ultimoNumero, progressivoNumero(numero, anno) ?? 0);
   return true;
 }
 
@@ -113,7 +118,7 @@ export function liberaPrenotazioniOrfane(numeriEsistenti, etaMinimaMs = 10 * 60 
       .filter(([k, v]) => Number(k) > massimo && Date.now() - Date.parse(v.data) > etaMinimaMs)
       .map(([k]) => k);
     for (const k of orfane) delete registro.numeri[k];
-    if (orfane.length) registro.ultimoNumero = Math.max(massimo, ...Object.keys(registro.numeri).map(Number));
+    if (orfane.length) registro.ultimoNumero = Math.max(massimo, ...Object.keys(registro.numeri).map(Number).filter(Number.isFinite));
     return orfane.length > 0;
   });
 }

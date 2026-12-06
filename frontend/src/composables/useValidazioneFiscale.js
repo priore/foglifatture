@@ -16,10 +16,10 @@ export function codiceFiscaleValido(valore) {
   return REGEX_CF_PERSONA_FISICA.test(v) || REGEX_PIVA.test(v); // 16 caratteri, oppure PIVA per società
 }
 
-// Codice Destinatario SDI (specifiche tecniche FatturaPA, Agenzia delle Entrate):
-// esattamente 7 caratteri alfanumerici. "0000000" è il valore convenzionale quando
-// il destinatario non ha un codice proprio (riceve via PEC).
-const REGEX_CODICE_SDI = /^[A-Za-z0-9]{7}$/;
+// Codice Destinatario SDI (specifiche tecniche FatturaPA, Agenzia delle Entrate): 7 caratteri
+// alfanumerici, "0000000" se il destinatario riceve via PEC; 6 per gli uffici della PA, che si
+// possono salvare in anagrafica ma non fatturare (formato PA non supportato).
+const REGEX_CODICE_SDI = /^[A-Za-z0-9]{6,7}$/;
 
 export function codiceSdiValido(valore) {
   const v = String(valore || '').trim();

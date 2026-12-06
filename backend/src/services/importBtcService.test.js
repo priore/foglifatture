@@ -5,8 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { setDataDir } from '../lib/jsonStore.js';
 import {
+  paginaTxIndirizzo,
   controllaIndirizzi, controllaOra, filtraTransazioni, leggiProposte,
-  confermaProposta, scartaProposta, ripristinaProposta, controllaSeDovuto, salvaProposte,
+  confermaProposta, scartaProposta, ripristinaProposta, controllaSeDovuto, salvaProposte, completaControparte,
 } from './importBtcService.js';
 import { leggiMovimenti, aggiungiIngresso } from './movimentiBtcService.js';
 
@@ -66,6 +67,7 @@ test('ingresso visto da entrambi i provider: candidato con conferme e data', asy
     { d: r.candidati[0].direzione, s: r.candidati[0].satoshi, c: r.candidati[0].conferme, u: r.candidati[0].unaFonte, data: r.candidati[0].data },
     { d: 'ingresso', s: 100_000, c: 3, u: false, data: '2027-01-15' },
   );
+  assert.equal(r.candidati[0].controparte, ALTRO);
 });
 
 test('provider discordanti: tx non proposta', async () => {
@@ -155,6 +157,34 @@ test('conferma uscita: crea l\'uscita con fee e fonte import-polling', async () 
   assert.deepEqual([uscite[0].feeSatoshi, uscite[0].fonte, uscite[0].ricavoEur], [500, 'import-polling', 30]);
 });
 
+test('polling: un idImport per giro, copiato sul movimento confermato con origine import-polling', async () => {
+  const a = ricezione(TX_IN, 100_000);
+  await controllaOra(config(), opts(finto({ p1: [a], p2: [a] })));
+  const [p] = (await leggiProposte()).proposte;
+  assert.match(p.idImport, /^IMP-P-/);
+  await confermaProposta(p.id, { costoEur: 70 });
+  const [m] = (await leggiMovimenti()).ingressi;
+  assert.equal(m.idImport, p.idImport);
+  assert.deepEqual(m.origine, { fonte: 'import-polling' });
+  assert.ok(m.creatoIl);
+});
+
+test('due giri di polling in parallelo: nessuna proposta doppia', async () => {
+  const a = ricezione(TX_IN, 100_000);
+  await Promise.all([controllaOra(config(), opts(finto({ p1: [a], p2: [a] }))), controllaOra(config(), opts(finto({ p1: [a], p2: [a] })))]);
+  assert.equal((await leggiProposte()).proposte.length, 1);
+});
+
+test('doppia conferma in parallelo della stessa proposta: un solo movimento, la seconda rifiutata', async () => {
+  const a = ricezione(TX_IN, 100_000);
+  await controllaOra(config(), opts(finto({ p1: [a], p2: [a] })));
+  const [p] = (await leggiProposte()).proposte;
+  const esiti = await Promise.allSettled([confermaProposta(p.id, { costoEur: 70 }), confermaProposta(p.id, { costoEur: 70 })]);
+  assert.deepEqual(esiti.map((e) => e.status).sort(), ['fulfilled', 'rejected']);
+  assert.match(esiti.find((e) => e.status === 'rejected').reason.message, /già confermata/);
+  assert.equal((await leggiMovimenti()).ingressi.length, 1);
+});
+
 test('scarta e ripristina: scartata non viene riproposta', async () => {
   const t = ricezione(TX_IN, 100_000);
   const f = finto({ p1: [t], p2: [t] });
@@ -174,4 +204,131 @@ test('controllaSeDovuto: non parte se spento, senza avviso privacy o prima dell\
   assert.equal(await controllaSeDovuto(cfg({ abilitato: true, avvisoPrivacyAccettato: false, intervalloMinuti: 60 })), null);
   await salvaProposte([], { ultimoControllo: new Date().toISOString(), ultimoErrore: null });
   assert.equal(await controllaSeDovuto(cfg({ abilitato: true, avvisoPrivacyAccettato: true, intervalloMinuti: 60 })), null);
+});
+
+test('proposta salvata senza controparte: completata dal controllo successivo', async () => {
+  const t = ricezione(TX_IN, 100_000);
+  const { candidati } = await controllaIndirizzi(config(), opts(finto({ p1: [t], p2: [t] })));
+  const { controparte, ...vecchia } = candidati[0];
+  await salvaProposte([vecchia]);
+  assert.equal((await leggiProposte()).proposte[0].controparte, undefined);
+  assert.equal(await completaControparte(candidati), 1);
+  assert.equal((await leggiProposte()).proposte[0].controparte, ALTRO);
+  assert.equal(await completaControparte(candidati), 0);
+});
+
+test('proposta salvata senza orario: completato dal controllo successivo, l\'orario è quello del blocco', async () => {
+  const t = ricezione(TX_IN, 100_000);
+  const { candidati } = await controllaIndirizzi(config(), opts(finto({ p1: [t], p2: [t] })));
+  assert.equal(candidati[0].ora, new Date(t.status.block_time * 1000).toISOString());
+  const { ora, ...vecchia } = candidati[0];
+  await salvaProposte([vecchia]);
+  assert.equal((await leggiProposte()).proposte[0].ora, undefined);
+  assert.equal(await completaControparte(candidati), 1);
+  assert.equal((await leggiProposte()).proposte[0].ora, candidati[0].ora);
+  assert.equal(await completaControparte(candidati), 0);
+});
+
+test('paginaTxIndirizzo: prima pagina o pagina dopo un txid, cursore e risposta validati', async () => {
+  const tx = { txid: 'a'.repeat(64), fee: 1, status: { confirmed: true, block_height: 1, block_time: 1 }, vin: [], vout: [{ scriptpubkey_address: 'x', value: 5 }] };
+  const urls = [];
+  const fetchFn = async (url) => { urls.push(url); return { ok: true, status: 200, json: async () => [tx] }; };
+  assert.equal((await paginaTxIndirizzo('https://p.test/api', 'ind', null, { fetchFn })).length, 1);
+  await paginaTxIndirizzo('https://p.test/api', 'ind', 'b'.repeat(64), { fetchFn });
+  assert.deepEqual(urls, ['https://p.test/api/address/ind/txs', `https://p.test/api/address/ind/txs/chain/${'b'.repeat(64)}`]);
+  await assert.rejects(paginaTxIndirizzo('https://p.test/api', 'ind', 'non-hex', { fetchFn }), /Cursore non valido/);
+  await assert.rejects(paginaTxIndirizzo('https://p.test/api', 'ind', null, { fetchFn: async () => ({ ok: true, status: 200, json: async () => [{ txid: 'x' }] }) }), /non valida/);
+});
+
+// Esplora simulato con pagine da 25: indice 0 = la più recente.
+function esploraPaginato(n, indirizzo) {
+  const hex = (i) => i.toString(16).padStart(16, '0').padEnd(64, 'a');
+  const tutte = Array.from({ length: n }, (_, i) => ({
+    txid: hex(i + 1), fee: 1, status: { confirmed: true, block_height: 1000 - i, block_time: 1_700_000_000 - i * 600 },
+    vin: [{ txid: hex(9000 + i), vout: 0, prevout: { scriptpubkey_address: 'esterno', value: 11_000 } }],
+    vout: [{ scriptpubkey_address: indirizzo, value: 10_000 }],
+  }));
+  const richieste = [];
+  const fetchFn = async (url) => {
+    richieste.push(url);
+    const corpo = url.endsWith('/blocks/tip/height') ? '2000'
+      : /\/txs\/chain\/(\w+)$/.test(url) ? tutte.slice(tutte.findIndex((t) => t.txid === url.split('/').pop()) + 1).slice(0, 25)
+        : tutte.slice(0, 25);
+    return { ok: true, status: 200, text: async () => String(corpo), json: async () => corpo };
+  };
+  return { tutte, fetchFn, richieste };
+}
+const configPolling = (indirizzo) => ({ importBtc: { urlPrimario: 'https://p1.test/api', urlFallback: '', confermeMinime: 1 }, walletBtc: [{ indirizzo }] });
+const IND = 'bc1qpollingpollingpollingpollingpolling';
+
+test('polling: più di 25 nuove transazioni tra due controlli, si scende fino alla prima già nota', async () => {
+  const { tutte, fetchFn, richieste } = esploraPaginato(80, IND);
+  const noti = new Set([tutte[40].txid]); // la 41ª è già registrata: le 40 più recenti sono nuove
+  const { candidati } = await controllaIndirizzi(configPolling(IND), { fetchFn, noti, maxPagine: 4, attesaMs: 0 });
+  assert.equal(richieste.filter((u) => u.includes('/txs')).length, 2, 'due pagine, poi si ferma sulla nota');
+  assert.ok(candidati.length >= 40 && candidati.length <= 50);
+  assert.ok(tutte.slice(0, 40).every((t) => candidati.some((c) => c.txid === t.txid)));
+});
+
+test('polling: senza nulla di registrato resta la sola prima pagina; tetto di pagine rispettato', async () => {
+  const a = esploraPaginato(80, IND);
+  const vuoto = await controllaIndirizzi(configPolling(IND), { fetchFn: a.fetchFn, noti: new Set(), maxPagine: 4, attesaMs: 0 });
+  assert.equal(vuoto.candidati.length, 25);
+  const b = esploraPaginato(200, IND);
+  const lontana = await controllaIndirizzi(configPolling(IND), { fetchFn: b.fetchFn, noti: new Set(['f'.repeat(64)]), maxPagine: 4, attesaMs: 0 });
+  assert.equal(lontana.candidati.length, 100, 'tetto di 4 pagine');
+  const avvisi = [];
+  await controllaIndirizzi(configPolling(IND), { fetchFn: esploraPaginato(200, IND).fetchFn, noti: new Set(['f'.repeat(64)]), maxPagine: 4, attesaMs: 0, avvisi });
+  assert.equal(avvisi.length, 1, 'tetto raggiunto senza una nota: avviso, non silenzio');
+});
+
+test('arricchisciProposta: tipo dalla categoria, mai sopra un tipo già presente', async () => {
+  const { arricchisciProposta } = await import('./importBtcService.js');
+  const noti = [{ indirizzo: 'A', etichetta: 'Ex', categoria: 'exchange' }, { indirizzo: 'W', etichetta: '', categoria: 'mio-wallet' }];
+  assert.equal(arricchisciProposta({ direzione: 'ingresso', controparte: 'A' }, noti).tipoSuggerito, 'acquisto');
+  assert.equal(arricchisciProposta({ direzione: 'uscita', controparte: 'A' }, noti).tipoSuggerito, 'vendita');
+  assert.equal(arricchisciProposta({ direzione: 'ingresso', controparte: 'W' }, noti).tipoSuggerito, undefined);
+  assert.equal(arricchisciProposta({ direzione: 'ingresso', controparte: 'A', tipoSuggerito: 'ricevuto' }, noti).tipoSuggerito, 'ricevuto');
+  const senza = { direzione: 'ingresso', controparte: 'Z' };
+  assert.equal(arricchisciProposta(senza, noti), senza);
+});
+
+test('analizzaTx: coinbase = mining; molti destinatari = probabile acquisto; ingresso normale senza stima', async () => {
+  const { analizzaTx } = await import('./importBtcService.js');
+  const mio = new Set(['M']);
+  const out = (n) => [{ scriptpubkey_address: 'M', value: 1000 }, ...Array.from({ length: n }, (_, i) => ({ scriptpubkey_address: `X${i}`, value: 1 }))];
+  const da = (vin, n) => analizzaTx({ vin, vout: out(n), fee: 0 }, mio);
+  assert.equal(da([{ is_coinbase: true }], 0).tipoEuristico, 'mining');
+  const molti = da([{ prevout: { scriptpubkey_address: 'EX', value: 9999 } }], 5);
+  assert.equal(molti.tipoEuristico, 'acquisto');
+  assert.equal(molti.avvisi.length, 1);
+  assert.equal(da([{ prevout: { scriptpubkey_address: 'EX', value: 9999 } }], 4).tipoEuristico, undefined);
+}
+);
+
+test('risolviEtichetteEsterne: opt-in, solo exchange, cache anche negativa, 429 ferma il giro', async () => {
+  const { risolviEtichetteEsterne, leggiEtichetteEsterne, arricchisciProposta } = await import('./importBtcService.js');
+  const A = 'bc1qexchangeaddress0000000000000', B = 'bc1qpersonaaddress00000000000000', C = 'bc1qquotafinita00000000000000000';
+  const chiamate = [];
+  const fetchFn = async (url) => {
+    const a = url.split('/').pop();
+    chiamate.push(a);
+    if (a === C) return new Response('', { status: 429 });
+    return Response.json({ entity: a === A ? { name: 'Kraken', category: 'exchange' } : { name: 'x', category: 'individual_address' } });
+  };
+  const cfg = (on) => ({ importBtc: { etichetteEsterneAbilitate: on, etichetteEsterneAvviso: on }, indirizziNoti: [] });
+  assert.equal(await risolviEtichetteEsterne([A], cfg(false), { fetchFn }), 0);
+  assert.equal(chiamate.length, 0, 'spento: nessuna chiamata');
+  assert.equal(await risolviEtichetteEsterne([A, B, C], cfg(true), { fetchFn, attesaMs: 1 }), 2);
+  const cache = await leggiEtichetteEsterne();
+  assert.deepEqual(cache[A], { etichetta: 'Kraken', categoria: 'exchange' });
+  assert.equal(cache[B].categoria, null);
+  assert.equal(C in cache, false, '429: non in cache, si riprova');
+  chiamate.length = 0;
+  await risolviEtichetteEsterne([A, B], cfg(true), { fetchFn });
+  assert.equal(chiamate.length, 0, 'già in cache');
+  assert.equal(arricchisciProposta({ direzione: 'ingresso', controparte: A }, [], cache).tipoSuggerito, 'acquisto');
+  assert.equal(arricchisciProposta({ direzione: 'ingresso', controparte: B }, [], cache).tipoSuggerito, undefined);
+  const mia = [{ indirizzo: A, etichetta: 'Mio', categoria: 'persona' }];
+  assert.equal(arricchisciProposta({ direzione: 'ingresso', controparte: A }, mia, cache).tipoSuggerito, 'ricevuto', 'etichetta operatore vince');
 });

@@ -166,9 +166,8 @@ function nomeCliente(clienteId) {
   return clienti.value.find(c => c.id === clienteId)?.denominazione || clienteId;
 }
 
-// Se il backend ha segnalato ambiguità, usa i candidati già ordinati per vicinanza
-// |residuo - importo| (proponiAbbinamenti in pagamentiFattureService.js) invece
-// dell'ordine grezzo di caricamento — così l'opzione più plausibile è la prima in lista.
+// Usa i candidati del backend (ordinati per vicinanza |residuo - importo|, in fondo quelle
+// già preselezionate per un altro movimento) invece dell'ordine grezzo di caricamento.
 function fatturePerImporto(importo, proposta) {
   if (proposta?.candidati) {
     return proposta.candidati.map(c => fattureApertePagamenti.value.find(f => chiaveFattura(f) === chiaveFattura(c))).filter(Boolean);
@@ -202,10 +201,16 @@ async function analizzaFilePagamenti(files) {
   }
 }
 
+// Una conferma alla volta: un doppio clic registrerebbe due incassi, e due conferme contemporanee
+// sulla stessa fattura si sovrascriverebbero.
+const confermaInCorso = ref(false);
+
 async function confermaPagamento(proposta, indice) {
+  if (confermaInCorso.value) return;
   const chiave = scelteFatturaPagamenti.value[indice];
   const fattura = fattureApertePagamenti.value.find(f => chiaveFattura(f) === chiave);
   if (!fattura) return;
+  confermaInCorso.value = true;
   try {
     const { fattura: fatturaAggiornata } = await api.confermaPagamentoFattura(fattura.anno, fattura.mese, fattura.clienteId, proposta.data, proposta.importo);
     confermatiPagamenti.value.add(indice);
@@ -220,6 +225,8 @@ async function confermaPagamento(proposta, indice) {
     }
   } catch (err) {
     erroreProposte.value = err.message;
+  } finally {
+    confermaInCorso.value = false;
   }
 }
 
@@ -415,8 +422,8 @@ async function riavvia() {
         <p v-if="analizzandoPagamenti" class="note-legal">Analisi in corso…</p>
         <p v-if="propostePagamenti.length" class="note-legal" style="margin-top:12px">
           Ogni movimento viene proposto per fatture con residuo sufficiente a coprirlo (anche pagamenti
-          parziali/acconti). Se più fatture corrispondono, la prima in elenco è quella più plausibile,
-          ma la scelta finale è sempre manuale: nessun abbinamento viene registrato senza conferma esplicita.
+          parziali/acconti). Una fattura è già selezionata solo se è l'unica con residuo uguale
+          all'importo: negli altri casi la scegli tu. Nessun abbinamento viene registrato senza conferma esplicita.
         </p>
 
         <table v-if="propostePagamenti.length" class="data-table" style="margin-top:16px">
@@ -440,7 +447,7 @@ async function riavvia() {
                 <span v-else style="color:var(--muted)">Nessuna fattura corrispondente</span>
               </td>
               <td>
-                <button v-if="!confermatiPagamenti.has(i) && (p.fattura || p.ambiguo)" type="button" class="btn btn-ok" :disabled="!scelteFatturaPagamenti[i]" @click="confermaPagamento(p, i)">Conferma</button>
+                <button v-if="!confermatiPagamenti.has(i) && (p.fattura || p.ambiguo)" type="button" class="btn btn-ok" :disabled="confermaInCorso || !scelteFatturaPagamenti[i]" @click="confermaPagamento(p, i)">Conferma</button>
               </td>
             </tr>
           </tbody>

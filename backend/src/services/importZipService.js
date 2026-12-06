@@ -2,6 +2,7 @@
 // viene riconosciuto dall'elemento radice dell'XML, non dal nome.
 import { leggiZip } from '../lib/zipReader.js';
 import { importaFatturaDaXml, eFatturaRicevuta } from './xmlInvoiceImporter.js';
+import { chiaveNumero } from '../lib/numeroFattura.js';
 
 // Elemento radice delle ricevute SDI ⇒ codice tipo usato da sdiRicevuteService.
 export const RADICE_RICEVUTA = {
@@ -33,7 +34,7 @@ export function classificaFile(nome, contenuto, pivaOperatore) {
       const { numero, data, nettoAPagare } = importaFatturaDaXml(contenuto.toString('utf-8'));
       return { tipo: 'fattura', anteprima: { numero, data, nettoAPagare } };
     } catch (err) {
-      return { tipo: 'ignorato', motivo: `Fattura non leggibile: ${err.message}` };
+      return { tipo: 'ignorato', motivo: err.codice === 'NOTA_CREDITO' ? err.message : `Fattura non leggibile: ${err.message}` };
     }
   }
   if (RADICE_RICEVUTA[radice]) return { tipo: 'ricevuta', codiceTipo: RADICE_RICEVUTA[radice] };
@@ -45,8 +46,8 @@ export function classificaFile(nome, contenuto, pivaOperatore) {
 export function segnalaNumeriDuplicati(voci, numeriArchivio) {
   const visti = new Set();
   return voci.map((v) => {
-    const n = Number(v.anteprima?.numero);
-    if (v.tipo !== 'fattura' || !Number.isFinite(n)) return v;
+    const n = chiaveNumero(v.anteprima?.numero);
+    if (v.tipo !== 'fattura' || n === '') return v;
     const avviso = numeriArchivio.has(n) ? `numero ${n} già presente in archivio` : visti.has(n) ? `numero ${n} ripetuto nello ZIP` : undefined;
     visti.add(n);
     return avviso ? { ...v, avviso } : v;

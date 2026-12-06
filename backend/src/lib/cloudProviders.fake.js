@@ -8,16 +8,18 @@ function autorizzato(init, finto) {
   return finto.token === null || (init.headers?.Authorization ?? '') === `Bearer ${finto.token}`;
 }
 
-function tokenOk(init) {
+function tokenOk(init, f) {
   const campi = new URLSearchParams(init.body);
+  if (!campi.get('client_id')) return json({ error: 'invalid_request' }, 400); // come i provider veri
   if (campi.get('grant_type') === 'refresh_token' && campi.get('refresh_token') !== 'refresh-valido') return json({ error: 'invalid_grant' }, 400);
-  return json({ access_token: 'tok', refresh_token: 'refresh-valido', expires_in: 3600 });
+  return json({ access_token: 'tok', refresh_token: 'refresh-valido', expires_in: 3600, ...(f.nome === 'dropbox' ? { account_id: f.account } : {}) });
 }
 
 function dropboxFinto(f) {
   return async (url, init = {}) => {
-    if (url.endsWith('/oauth2/token')) return tokenOk(init);
+    if (url.endsWith('/oauth2/token')) return tokenOk(init, f);
     if (!autorizzato(init, f)) return new Response('', { status: 401 });
+    if (url.endsWith('/users/get_current_account')) return json({ account_id: f.account });
     f.richieste.push(url);
     if (url.endsWith('/files/list_folder')) {
       return json({ entries: [...f.file].map(([p, v]) => ({ '.tag': 'file', path_display: `/${p}`, rev: v.rev })), has_more: false });
@@ -44,13 +46,14 @@ function onedriveFinto(f) {
   const sessioni = new Map();
   const BASE = 'https://graph.microsoft.com/v1.0/me/drive/special/approot';
   return async (url, init = {}) => {
-    if (url.endsWith('/token')) return tokenOk(init);
+    if (url.endsWith('/token')) return tokenOk(init, f);
     if (url.startsWith('https://upload.fake/')) {
       if (init.headers?.Authorization) throw new Error('L\'URL di upload non va chiamato con il token');
       const percorso = sessioni.get(url);
       return json({ eTag: f.scrivi(percorso, letto(init)) }, 201);
     }
     if (!autorizzato(init, f)) return new Response('', { status: 401 });
+    if (url === BASE) return json({ id: `${f.account}-approot` });
     f.richieste.push(url);
     const resto = url.slice(BASE.length);
     const m = resto.match(/^(?::\/(.+?):?)?(\/children|\/content|\/createUploadSession)?$/);
@@ -99,8 +102,9 @@ function googleFinto(f) {
   const scrive = (id, dati) => { const v = voci.get(id); v.dati = dati; v.rev = f.nuovaRev(); aggiorna(id); return v.rev; };
 
   return async (url, init = {}) => {
-    if (url.endsWith('/token')) return tokenOk(init);
+    if (url.endsWith('/token')) return tokenOk(init, f);
     if (!autorizzato(init, f)) return new Response('', { status: 401 });
+    if (url.includes('/drive/v3/about?')) return json({ user: { permissionId: f.account } });
     f.richieste.push(url);
     const u = new URL(url);
     const id = u.pathname.split('/').at(-1);
@@ -141,7 +145,7 @@ const FINTI = { dropbox: dropboxFinto, onedrive: onedriveFinto, google: googleFi
 export function creaFinto(nome) {
   let contatore = 0;
   const f = {
-    file: new Map(), richieste: [], token: 'tok', dopoLettura: null,
+    nome, account: 'account-1', file: new Map(), richieste: [], token: 'tok', dopoLettura: null,
     nuovaRev: () => `${nome}-rev${++contatore}`,
     scrivi(percorso, dati) { const rev = f.nuovaRev(); f.file.set(percorso, { dati, rev }); return rev; },
   };

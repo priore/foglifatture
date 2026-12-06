@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { prezzoChiusura3112 } from './prezzoStoricoBtcService.js';
+import { prezzoChiusura3112, prezzoChiusuraGiorno, prezzoAlMomento } from './prezzoStoricoBtcService.js';
 import { exchangePrevalente } from './movimentiBtcService.js';
 
 const t = Date.UTC(2025, 11, 31);
@@ -38,4 +38,34 @@ test('coinbase: candela [time, low, high, open, close, volume]', async () => {
   const r = await prezzoChiusura3112(2025, 'coinbase', risposta([[t / 1000, 1, 2, 3, 74473.24, 5]]));
   assert.equal(r.prezzoEurBtc, 74473.24);
   await assert.rejects(prezzoChiusura3112(2025, 'coinbase', risposta([])), /non disponibile su/);
+});
+
+test('giorno qualsiasi: candela di quella data, date non valide o future rifiutate', async () => {
+  const g = Date.UTC(2021, 2, 15);
+  const r = await prezzoChiusuraGiorno('2021-03-15', 'binance', risposta([[g, '1', '2', '3', '52000.5']]));
+  assert.equal(r.prezzoEurBtc, 52000.5);
+  assert.match(r.fonte, /15\/03\/2021/);
+  await assert.rejects(prezzoChiusuraGiorno('2021-02-30', 'binance', risposta([])), /Data non valida/);
+  await assert.rejects(prezzoChiusuraGiorno('15/03/2021', 'binance', risposta([])), /Data non valida/);
+  await assert.rejects(prezzoChiusuraGiorno('2999-01-01', 'binance', risposta([])), /non esiste ancora/);
+  await assert.rejects(prezzoChiusuraGiorno('2021-03-15', 'binance', risposta([[g + 1, '1', '2', '3', '5']])), /non disponibile su/);
+});
+
+test('prezzo al momento: candela da 1 minuto che contiene l\'istante', async () => {
+  const minuto = Date.UTC(2025, 5, 1, 10, 30);
+  const urls = [];
+  const r = await prezzoAlMomento('2025-06-01T10:30:45Z', 'binance', async (u) => { urls.push(u); return { ok: true, status: 200, json: async () => [[minuto, '1', '2', '3', '88000.5']] }; });
+  assert.equal(r.prezzoEurBtc, 88000.5);
+  assert.match(r.fonte, /Binance, 2025-06-01 10:30 UTC/);
+  assert.match(urls[0], new RegExp(`interval=1m&startTime=${minuto}`));
+});
+
+test('prezzo al momento: minuto non disponibile, ripiega sulla chiusura del giorno; istante non valido, errore', async () => {
+  const giorno = Date.UTC(2025, 5, 1);
+  let n = 0;
+  const f = async () => (n++ === 0 ? { ok: false, status: 400, json: async () => ({}) } : { ok: true, status: 200, json: async () => [[giorno, '1', '2', '3', '70000']] });
+  const r = await prezzoAlMomento('2025-06-01T10:30:00Z', 'binance', f);
+  assert.equal(r.prezzoEurBtc, 70000);
+  assert.match(r.fonte, /chiusura UTC 01\/06\/2025/);
+  await assert.rejects(() => prezzoAlMomento('boh', 'binance', f), /Istante non valido/);
 });

@@ -140,3 +140,39 @@ test('raggruppaCronologia: un rinvio accettato risolve la fattura e archivia i t
   assert.equal(schede[0].stato, 'accettata');
   assert.equal(schede[0].tentativiPrecedenti.length, 3);
 });
+
+test('recupero arretrati: invii senza ricevute locali (dati da altro dispositivo) fanno cercare anche i messaggi già letti', async () => {
+  const { raggruppaCronologia, dalInvioPiuVecchioInAttesa, criteriRicercaSdi } = await import('./sdiRicevuteService.js');
+  const fornitore = { partitaIva: '01234567890' };
+  const invii = [
+    { progressivoInvio: 'FKC4Z', dataInvio: '2026-11-01T00:41:00.000Z', esito: 'inviata', anno: 2026, mese: 10, clienteId: 'c' },
+    { progressivoInvio: 'J7AGB', dataInvio: '2026-08-31T14:46:00.000Z', esito: 'inviata', anno: 2026, mese: 8, clienteId: 'c' },
+  ];
+  const schede = raggruppaCronologia(invii, [], fornitore);
+  assert.deepEqual(schede.map((s) => s.stato), ['in-attesa', 'in-attesa']);
+  const dal = dalInvioPiuVecchioInAttesa(schede);
+  assert.equal(dal.toISOString(), '2026-08-30T14:46:00.000Z');
+  assert.deepEqual(criteriRicercaSdi(dal), { from: '@pec.fatturapa.it', since: dal });
+  assert.deepEqual(criteriRicercaSdi(), { seen: false, from: '@pec.fatturapa.it' });
+  const conRicevute = raggruppaCronologia(invii, [{ nomeFile: 'IT01234567890_FKC4Z_RC_001.xml', tipo: 'RC', data: '2026-11-01T02:03:00.000Z' }], fornitore);
+  assert.equal(dalInvioPiuVecchioInAttesa(conRicevute).toISOString(), '2026-08-30T14:46:00.000Z');
+  assert.equal(dalInvioPiuVecchioInAttesa(raggruppaCronologia([], [], fornitore)), null);
+});
+
+test('esito SDI scritto nella fattura: ha priorità sui file locali e riempie la scheda senza ricevute', async () => {
+  const { raggruppaCronologia, statoSdiFattura } = await import('./sdiRicevuteService.js');
+  const fornitore = { partitaIva: '01234567890' };
+  const esitoSdi = { stato: 'accettata', tipo: 'RC', data: '2026-11-01T02:03:00.000Z' };
+  const invii = [{ progressivoInvio: 'FKC4Z', dataInvio: '2026-11-01T00:41:00.000Z', esito: 'inviata', esitoSdi, anno: 2026, mese: 10, clienteId: 'c' }];
+  const [scheda] = raggruppaCronologia(invii, [], fornitore);
+  assert.equal(scheda.stato, 'accettata');
+  assert.equal(scheda.ricevute[0].data, esitoSdi.data);
+  // Un invio fallito non prende l'esito registrato.
+  const fallito = raggruppaCronologia([{ ...invii[0], esito: 'errore-invio' }], [], fornitore)[0];
+  assert.equal(fallito.stato, 'errore-invio');
+  // Priorità sul calcolo da file: una NS locale non cambia un esito già registrato.
+  const conNs = raggruppaCronologia(invii, [{ nomeFile: 'IT01234567890_FKC4Z_NS_001.xml', tipo: 'NS', data: '2026-11-02T00:00:00.000Z' }], fornitore)[0];
+  assert.equal(conNs.stato, 'accettata');
+  const config = { fornitore, sdi: { percorsoArchivio: '/nonexistent-archivio' } };
+  assert.deepEqual(await statoSdiFattura({ invii }, config), { stato: 'accettata', data: esitoSdi.data });
+});

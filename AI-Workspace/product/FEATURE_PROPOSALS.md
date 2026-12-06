@@ -44,18 +44,6 @@ Stati: 💡 proposta · 🔍 in analisi (piano interno di dettaglio) · 🚧 in 
 
 ---
 
-## FP-008 — Avviso su numero fattura duplicato nell'import dello ZIP del Cassetto Fiscale
-
-**Stato:** ✅ implementata 2026-11-10 (avviso in anteprima, l'import resta consentito) · **Impatto:** Medio · **Sforzo:** S
-
-🟢 L'import dello ZIP accetta una fattura storica con un numero già usato nello stesso anno (verificato con un archivio di prova). Dopo l'import ogni nuova emissione risponde 409 «numeri duplicati».
-- decisione di prodotto: l'import deve avvisare, rifiutare la fattura o accettarla come oggi
-- un avviso in anteprima (colonna «Dettaglio» della tabella) basterebbe a evitare la sorpresa all'emissione
-
-**Riferimenti:** `frontend/src/views/ImportaStoricoView.vue` (anteprima ZIP), `backend/src/services/invoiceService.js`
-
----
-
 ## FP-009 — Creare ed eliminare F24 dalla dashboard
 
 **Stato:** 💡 proposta · **Impatto:** Medio · **Sforzo:** M
@@ -78,35 +66,34 @@ Stati: 💡 proposta · 🔍 in analisi (piano interno di dettaglio) · 🚧 in 
 
 ---
 
-## FP-011 — Campo data vuoto: aprire il calendario sul mese corrente
+## FP-037 — Rimborsi spese di trasferta analitici fuori da compensi e soglie
 
-**Stato:** ✅ implementata 2026-11-10 (il calendario si apriva già sul mese corrente; aggiunta la griglia di anni) · **Impatto:** Basso · **Sforzo:** S
+**Stato:** 💡 proposta · **Impatto:** Medio · **Sforzo:** M
 
-🟡 Con un `DateField` vuoto il calendario si apre sul mese di default; scegliere una data lontana richiede molti passaggi di mese.
-- aprire sul mese corrente e permettere la scelta rapida dell'anno
+🟡 Gestire in fattura i rimborsi analitici di viaggio, vitto e alloggio, senza contarli come compenso.
+- riga fattura «spesa anticipata» con importo, descrizione e dichiarazione che il pagamento è tracciato e documentato (l'app raccoglie l'attestazione, non può verificare il pagamento)
+- pagamento in contanti di vitto, alloggio, viaggio e trasporto pubblico non di linea: la riga resta compenso, con avviso
+- righe escluse da cumulato per la soglia, coefficiente, base INPS e imposta
+- 🔴 esposizione nell'XML FatturaPA (Natura IVA, riga separata dall'imponibile): da verificare su fonte ufficiale
+- 🔴 effetto sul bollo e sulla soglia di 77,47 €: da verificare
+- 🔴 spese sostenute all'estero: da verificare
+- 🟡 prima di implementare: aggiungere al registro delle fonti la risposta AdE 213/2026 e il D.Lgs. 117/2026 (nuovo TUIR, dal 2027)
 
-**Riferimenti:** `frontend/src/components/common/DateField.vue`, `frontend/src/components/common/CalendarioPopup.vue`
-
----
-
-## FP-012 — Riordino delle card della dashboard
-
-**Stato:** ✅ implementata (v1.4.0, commit ced6efa; drag & drop con ordine salvato per browser, tre viste Dashboard/Bitcoin/F24) · **Impatto:** Basso · **Sforzo:** M
-
-🟢 Le card si riordinano a mano con il drag & drop e l'ordine è ricordato per browser (preferenza di visualizzazione, non dato fiscale), in `DashboardView.vue`.
-
-**Riferimenti:** `frontend/src/views/DashboardView.vue`
+**Riferimenti:** `backend/src/services/invoiceService.js`, `backend/src/services/fatturaPaXmlGenerator.js`, `backend/src/services/forfettarioService.js`
 
 ---
 
-## FP-013 — Test UI dei pagamenti da CSV con Gemini simulato
+## FP-038 — Soglia forfettario a 100.000 € dal 2027
 
-**Stato:** 💡 proposta · **Impatto:** Basso · **Sforzo:** S
+**Stato:** 💡 proposta · **Impatto:** Alto · **Sforzo:** M
 
-🟢 Il riconoscimento delle colonne del CSV bancario passa da Gemini, richiesta esterna bloccata nei test UI: oggi la sezione «Pagamenti fatture» è provata solo all'apertura.
-- simulare la risposta con una route di test e coprire proposte, abbinamento e conferma
+🟡 Da realizzare a legge approvata, non prima: il DDL di Bilancio 2027 (C. 3174-bis) non è ancora legge.
+- nuovo pacchetto `regole/2027.json` con soglia di 100.000 € per le imposte dirette e 85.000 € per l'IVA
+- avvisi di dashboard e di generazione fattura con le due soglie distinte
+- 🔴 da verificare sul testo articolato: decorrenza, eventuale effetto sul 2026, trattamento IVA oltre 85.000 €, soglia di uscita immediata, limite di reddito da lavoro dipendente
+- 🟡 prima di qualsiasi modifica: leggere il testo articolato su camera.it e ripetere il controllo normativo
 
-**Riferimenti:** `frontend/src/views/ImportaStoricoView.vue`, `backend/src/services/`
+**Riferimenti:** `backend/src/data/regole/2026.json`, `backend/src/services/forfettarioService.js`
 
 ---
 

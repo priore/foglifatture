@@ -1,8 +1,10 @@
 import { Router } from 'express';
 import { getTimesheet, saveTimesheet, calcolaRiepilogo, listMesiDisponibili } from '../services/timesheetService.js';
 import { esportaTimesheetVms } from '../services/vmsTimesheetExporter.js';
+import { validaParametriChiave } from '../lib/parametriPercorso.js';
 
 export const timesheetRoutes = Router();
+validaParametriChiave(timesheetRoutes);
 
 timesheetRoutes.get('/', async (req, res) => {
   res.json(await listMesiDisponibili());

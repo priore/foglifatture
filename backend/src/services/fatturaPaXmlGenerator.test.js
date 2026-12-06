@@ -97,6 +97,38 @@ test('DatiPagamento: scadenza esplicita prevale, contanti senza IBAN', () => {
   assert.doesNotMatch(xml, /<IBAN>/);
 });
 
+test('DatiPagamento unico: ImportoPagamento = imponibile + rivalsa INPS, come ImportoTotaleDocumento', () => {
+  const xml = generaXmlFatturaPA({ fornitore, cliente, fattura: { ...fatturaBase, rivalsaInps: 4, pagamento } });
+  assert.match(xml, /<ImportoTotaleDocumento>104.00<\/ImportoTotaleDocumento>/);
+  assert.match(xml, /<ImportoPagamento>104.00<\/ImportoPagamento>/);
+  const conNetto = generaXmlFatturaPA({ fornitore, cliente, fattura: { ...fatturaBase, rivalsaInps: 4, nettoAPagare: 104, bolloApplicabile: true, bollo: 2, pagamento } });
+  assert.match(conNetto, /<ImportoPagamento>104.00<\/ImportoPagamento>/, 'il bollo non si somma');
+});
+
+test('valuta estera: Divisa resta EUR (importi in euro), corrispettivo in valuta e cambio in Causale', () => {
+  const valutaFattura = { codice: 'USD', cambio: 1.1, fonte: 'Banca d\'Italia', dataQuotazione: '2026-08-31' };
+  const xml = generaXmlFatturaPA({ fornitore, cliente, fattura: { ...fatturaBase, rivalsaInps: 4, valutaFattura } });
+  assert.match(xml, /<Divisa>EUR<\/Divisa>/);
+  assert.match(xml, /<ImportoTotaleDocumento>104.00<\/ImportoTotaleDocumento>/);
+  assert.match(xml, /<Causale>Corrispettivo pari a 114\.40 USD al cambio 1\.1 USD\/EUR del 2026-08-31 \(fonte: Banca d&apos;Italia\)<\/Causale>/);
+  const causale = xml.match(/<Causale>(Corrispettivo[^<]*)<\/Causale>/)[1];
+  assert.ok(causale.length <= 200, 'Causale entro i 200 caratteri dello schema');
+  assert.doesNotMatch(generaXmlFatturaPA({ fornitore, cliente, fattura: fatturaBase }), /Corrispettivo pari/);
+  const strano = generaXmlFatturaPA({ fornitore, cliente, fattura: { ...fatturaBase, valutaFattura: { ...valutaFattura, cambio: 0.1 + 0.2 } } });
+  assert.match(strano, /al cambio 0\.3 USD/, 'cambio senza code binarie');
+});
+
+test('DatiPagamento a rate: TP01, un DettaglioPagamento per rata con scadenza e importo propri', () => {
+  const rate = [{ scadenza: '2026-10-31', importo: 60 }, { scadenza: '2026-11-30', importo: 40 }];
+  const xml = generaXmlFatturaPA({ fornitore, cliente, fattura: { ...fatturaBase, dataScadenzaPagamento: '2026-09-15', pagamento, rate } });
+  assert.match(xml, /<CondizioniPagamento>TP01<\/CondizioniPagamento>/);
+  assert.equal(xml.match(/<DettaglioPagamento>/g).length, 2);
+  assert.equal(xml.match(/<IBAN>IT60X0542811101000000123456<\/IBAN>/g).length, 2);
+  assert.match(xml, /<DataScadenzaPagamento>2026-10-31<\/DataScadenzaPagamento>\s*<ImportoPagamento>60.00<\/ImportoPagamento>/);
+  assert.match(xml, /<DataScadenzaPagamento>2026-11-30<\/DataScadenzaPagamento>\s*<ImportoPagamento>40.00<\/ImportoPagamento>/);
+  assert.doesNotMatch(xml, /2026-09-15/);
+});
+
 test('senza blocco pagamento: nessun DatiPagamento (XML invariato)', () => {
   assert.doesNotMatch(generaXmlFatturaPA({ fornitore, cliente, fattura: fatturaBase }), /DatiPagamento/);
 });

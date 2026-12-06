@@ -35,9 +35,54 @@ Limiti e incoerenze osservati. Solo documentazione: nulla qui viene corretto da 
 
 🟢 Artigiani/commercianti e casse professionali non hanno calcolo: le righe INPS del piano sono omesse con avviso, mentre il calendario mostra comunque le rate fisse artigiani/commercianti. Vedi FP-007.
 
+## Numeri fattura storici con sezionale
+
+**Priorità: Media.**
+
+- 🟢 Nei numeri composti il progressivo è il primo gruppo di cifre che non sia l'anno (`progressivoNumero` in `lib/numeroFattura.js`).
+- 🟢 Un sezionale che contiene una cifra viene letto al posto del progressivo: in `S1/12` vale 1 invece di 12.
+  - Con uno storico di questo tipo, controllare il numero proposto prima di emettere.
+- 🟢 Prendere l'ultimo gruppo non risolve: sbaglierebbe nella forma opposta, `12/S1`.
+
+## Dati dei vecchi import XML senza zeri iniziali
+
+**Priorità: Media.**
+
+- 🟢 L'import XML conserva numeri, progressivo di invio, CAP e partita IVA come scritti nel file. I dati salvati dagli import precedenti, che li leggevano come numeri, non vengono migrati.
+- 🟢 **Progressivo di invio** (per esempio `7` invece di `00007`): il reimport della fattura non lo corregge, perché restano gli invii già salvati.
+  - 🟡 Le ricevute SDI di quella fattura non vengono abbinate; la fattura risulta comunque accettata perché storica.
+- 🟢 **CAP e partita IVA del cliente** creato da un import: il controllo FatturaPA blocca l'emissione finché non vengono corretti a mano.
+
+## Import ZIP: avviso e stato SDI
+
+**Priorità: Bassa.**
+
+- 🟢 L'anteprima segnala «numero già presente in archivio» anche per il reimport della stessa fattura, che viene invece unita a quella salvata (`segnalaNumeriDuplicati`).
+- 🟢 Una fattura con invii già registrati dall'app non diventa accettata con il reimport: vale l'esito reale.
+  - 🟡 Le ricevute contenute nello ZIP aggiornano lo stato solo se la cartella archivio SDI è configurata.
+
+## Archivio condiviso con versioni non aggiornate
+
+**Priorità: Media.**
+
+- 🟡 Se l'archivio cloud contiene numeri composti (per esempio `12/2025`), un'installazione con una versione che non li gestisce blocca l'emissione e può scrivere una chiave `NaN` nel registro di numerazione.
+- 🟢 La versione corrente scarta quella chiave alla lettura del registro.
+- Rimedio: aggiornare tutte le installazioni che condividono l'archivio.
+
+## Provider AI da riga di comando: accesso non verificato
+
+**Priorità: Media.**
+
+- 🟢 `agy` e `gh` ricevono solo le variabili d'ambiente elencate in `lib/ambienteCli.js`.
+- 🟡 L'accesso reale con queste sole variabili non è stato provato.
+- 🟢 Le variabili per l'accesso con chiave API o Vertex (per esempio `GOOGLE_API_KEY`) non vengono passate.
+- 🟢 La cartella di lavoro vuota non è un isolamento: gli strumenti possono leggere percorsi assoluti.
+
 ## Copertura test incompleta
 
-🟢 40 file `*.test.js` (servizi di calcolo e lib), ma senza test: `envService`, `backupService`, `mailService`, `reminderService`, `sdiScartoReminderService`, `scartoSuggerimenti`, `templateService`, `timesheetService`, `updateService`, `vmsTimesheetExporter`, `xmlInvoiceImporter`, `geminiAtecoService`, `lib/auth`, `lib/jsonStore`, `lib/logger`. `configService` è coperto solo per `validaConfigCripto`. Il frontend non ha alcun test.
+- 🟢 Il backend ha 75 file `*.test.js` (servizi, lib e flussi utente), ma restano senza test dedicato: `mailService`, `reminderService`, `sdiScartoReminderService`, `scartoSuggerimenti`, `templateService`, `timesheetService`, `updateService`, `vmsTimesheetExporter`, `geminiAtecoService`, `lib/auth`, `lib/jsonStore`, `lib/logger`.
+- 🟢 I test dedicati di `configService` coprono solo la configurazione cripto e il percorso dati.
+- 🟢 Il frontend ha test unitari solo su due composable (`useCalcoli`, `useTemplateData`) e 7 file di simulazione utente nel browser (`frontend/e2e/`); i componenti non hanno test unitari.
 
 ## Regole cripto 2026: citazione aliquota 33% da completare
 
@@ -52,7 +97,7 @@ Limiti e incoerenze osservati. Solo documentazione: nulla qui viene corretto da 
 ## Review Checklist
 
 - **Completeness:** non è una caccia ai bug esaustiva, solo limiti confermati leggendo il codice.
-- **Accuracy:** ogni voce verificata su `forfettarioService.js`, `stimaVersamentiService.js`, `regole/2026.json` e sui file di test (2026-10-19). Classificazione ricevute e ciclo IMAP verificati su `importZipService.js`, `importRoutes.js` e `sdiRicevuteService.js` (2026-10-21).
+- **Accuracy:** ogni voce verificata su `forfettarioService.js`, `stimaVersamentiService.js`, `regole/2026.json` e sui file di test (2026-10-19). Numerazione, import XML e ZIP, ambiente delle CLI verificati su `numeroFattura.js`, `xmlInvoiceImporter.js`, `importZipService.js`, `fatturaPaXmlValidator.js` e `ambienteCli.js` (2026-11-28). Classificazione ricevute e ciclo IMAP verificati su `importZipService.js`, `importRoutes.js` e `sdiRicevuteService.js` (2026-10-21).
 - **Consistency:** coerente con `FEATURE_PROPOSALS.md` e `ARCHITECTURE.md`.
 - **TODO:** rileggere dopo ogni feature che tocca il calcolo fiscale.
 - **Missing information:** nessuna storia di incidenti in produzione.

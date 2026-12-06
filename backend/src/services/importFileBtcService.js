@@ -3,45 +3,19 @@
 // Formato non riconosciuto: l'AI propone il mapping colonne su un campione con dati sensibili
 // sostituiti da hash; il mapping va confermato dall'utente prima del parsing.
 import { createHash } from 'node:crypto';
+import { parseCsv } from '../lib/csv.js';
 import { chiamaAI } from './aiRouterService.js';
 import { parseData } from './pagamentiFattureService.js';
-import { leggiProposte, salvaProposte, txidNoti } from './importBtcService.js';
+import { riepilogoPerAnno } from './movimentiBtcService.js';
+import { leggiProposte, salvaProposte, txidNoti, nuovoIdImport } from './importBtcService.js';
 
 const HEX64 = /^[0-9a-fA-F]{64}$/;
 const RIGHE_CAMPIONE_AI = 8;
 const sha = (s) => createHash('sha256').update(s).digest('hex');
 
-// ── Utilità pure ────────────────────────────────────────────────────────────
+export { parseCsv };
 
-// CSV con virgolette; separatore tra , ; tab scelto sulla prima riga.
-export function parseCsv(testo) {
-  const t = testo.replace(/^﻿/, '');
-  const prima = t.split(/\r?\n/, 1)[0];
-  const sep = [';', '\t'].reduce((m, s) => (prima.split(s).length > prima.split(m).length ? s : m), ',');
-  const righe = [];
-  let riga = [];
-  let cella = '';
-  let tra = false;
-  const chiudiRiga = () => {
-    riga.push(cella);
-    cella = '';
-    if (riga.some((x) => x.trim() !== '')) righe.push(riga.map((x) => x.trim()));
-    riga = [];
-  };
-  for (let i = 0; i < t.length; i++) {
-    const c = t[i];
-    if (tra) {
-      if (c !== '"') cella += c;
-      else if (t[i + 1] === '"') { cella += '"'; i++; } else tra = false;
-    } else if (c === '"') tra = true;
-    else if (c === sep) { riga.push(cella); cella = ''; } else if (c === '\n' || c === '\r') {
-      if (c === '\r' && t[i + 1] === '\n') i++;
-      chiudiRiga();
-    } else cella += c;
-  }
-  chiudiRiga();
-  return righe;
-}
+// ── Utilità pure ────────────────────────────────────────────────────────────
 
 // "1.234,56" / "1,234.56" / "0,001" / "0.001" -> numero. L'ultimo separatore è il decimale.
 export function parseNumero(valore) {
@@ -81,7 +55,9 @@ export function rilevaFormato(intestazioni) {
 }
 
 // Costruisce un movimento dal valore con segno; null se riga inutilizzabile.
-function movimento({ valore, unita, data, txid, valoreEur, tipoSuggerito, riferimento }) {
+// `riga` (numero della riga di dati, 1 = prima dopo l'intestazione) ed `etichetta` (tipo scritto nel file, es. `deposit`)
+// finiscono nell'origine del movimento: servono a ritrovare e riclassificare le righe di uno stesso import.
+function movimento({ valore, unita, data, txid, valoreEur, tipoSuggerito, riferimento, riga, etichetta }) {
   const firmato = aSatoshi(valore, unita);
   if (!Number.isFinite(firmato) || firmato === 0 || !data) return null;
   return {
@@ -92,6 +68,7 @@ function movimento({ valore, unita, data, txid, valoreEur, tipoSuggerito, riferi
     ...(Number.isFinite(valoreEur) && valoreEur > 0 ? { valoreEur: Number(valoreEur.toFixed(2)) } : {}),
     ...(tipoSuggerito ? { tipoSuggerito } : {}),
     ...(riferimento ? { riferimento } : {}),
+    origine: { ...(riga ? { riga } : {}), ...(etichetta ? { etichetta: String(etichetta).slice(0, 60) } : {}) },
   };
 }
 
@@ -102,12 +79,12 @@ function conIndice(intestazioni, ...nomi) {
 
 function parseSparrow([intest, ...righe]) {
   const [d, v, t] = conIndice(intest, 'date (utc)', 'value', 'txid');
-  return righe.map((r) => movimento({ valore: r[v], unita: 'auto', data: parseData(r[d]), txid: r[t] }));
+  return righe.map((r, i) => movimento({ valore: r[v], unita: 'auto', data: parseData(r[d]), txid: r[t], riga: i + 1 }));
 }
 
 function parseElectrum([intest, ...righe]) {
   const [h, v, ts] = conIndice(intest, 'transaction_hash', 'value', 'timestamp');
-  return righe.map((r) => movimento({ valore: r[v], data: parseData(r[ts]), txid: r[h] }));
+  return righe.map((r, i) => movimento({ valore: r[v], data: parseData(r[ts]), txid: r[h], riga: i + 1 }));
 }
 
 // Ledger Kraken: righe BTC raggruppate per refid. Solo trade/spend/receive, con controvalore dal
@@ -118,11 +95,11 @@ function parseKraken([intest, ...righe]) {
   const eur = new Map();
   for (const r of righe) if (/^(Z?EUR)$/i.test(r[as])) eur.set(r[rid], Math.abs(parseNumero(r[am])));
   let ignorate = 0;
-  const movimenti = righe.filter((r) => /^(X?XBT|BTC)$/i.test(r[as])).map((r) => {
+  const movimenti = righe.map((r, i) => [r, i + 1]).filter(([r]) => /^(X?XBT|BTC)$/i.test(r[as])).map(([r, riga]) => {
     if (!/^(trade|spend|receive)$/i.test(r[tp])) { ignorate++; return null; }
     const firmato = parseNumero(r[am]);
     return movimento({
-      valore: r[am], data: parseData(r[tm]), valoreEur: eur.get(r[rid]), riferimento: r[rid],
+      valore: r[am], data: parseData(r[tm]), valoreEur: eur.get(r[rid]), riferimento: r[rid], riga, etichetta: r[tp],
       tipoSuggerito: firmato > 0 ? 'acquisto' : 'vendita',
     });
   });
@@ -142,11 +119,11 @@ function parseExchange([intest, ...righe], mappa) {
   const h = normalizza(intest);
   const idx = Object.fromEntries(Object.entries(mappa.colonne).map(([k, nomi]) => [k, h.findIndex((x) => [].concat(nomi).some((n) => x.startsWith(n)))]));
   let ignorate = 0;
-  const movimenti = righe.map((r) => {
+  const movimenti = righe.map((r, n) => {
     const col = Object.fromEntries(Object.entries(idx).map(([k, i]) => [k, i === -1 ? '' : r[i] ?? '']));
     const m = mappa.riga(col);
     if (m === 'ignora') { ignorate++; return null; }
-    return m && movimento({ data: parseData(col.data), ...m });
+    return m && movimento({ data: parseData(col.data), riga: n + 1, etichetta: col.tipo, ...m });
   });
   return { movimenti, ignorate };
 }
@@ -253,7 +230,7 @@ function estraiJson(testo) {
 const USCITA = /sell|send|sent|out|withdraw|vend|usc|spes/i;
 
 function parseConMapping([, ...righe], m) {
-  return righe.map((r) => {
+  return righe.map((r, i) => {
     const n = parseNumero(r[m.colonnaImporto]);
     if (!Number.isFinite(n) || n === 0) return null;
     const verso = m.colonnaTipo == null ? Math.sign(n) : (USCITA.test(r[m.colonnaTipo]) ? -1 : 1);
@@ -261,6 +238,7 @@ function parseConMapping([, ...righe], m) {
       valore: (verso * Math.abs(n)).toFixed(8), unita: m.unita, data: parseData(r[m.colonnaData]),
       txid: m.colonnaTxid == null ? undefined : r[m.colonnaTxid],
       valoreEur: m.colonnaEur == null ? undefined : Math.abs(parseNumero(r[m.colonnaEur])),
+      riga: i + 1, etichetta: m.colonnaTipo == null ? undefined : r[m.colonnaTipo],
     });
   });
 }
@@ -272,8 +250,10 @@ const idProposta = (m) => (m.txid
   : `PRP-F${sha([m.data, m.direzione, m.satoshi, m.riferimento ?? ''].join('|')).slice(0, 15)}-${m.direzione}`);
 
 // Duplicati (stesso id in proposte esistenti o nel file, txid già in lotti/uscite) non diventano proposte.
-async function salvaDaFile(movimenti, ignorate, exchange) {
+async function salvaDaFile(movimenti, ignorate, exchange, { formato, nomeFile, anteprima = false, anni } = {}) {
   const validi = movimenti.filter(Boolean);
+  const idImport = nuovoIdImport('F');
+  const file = nomeFile ? { nomeFile: String(nomeFile).slice(0, 200) } : {};
   const noti = await txidNoti();
   const viste = new Set((await leggiProposte()).proposte.map((p) => p.id));
   const nuove = [];
@@ -283,21 +263,32 @@ async function salvaDaFile(movimenti, ignorate, exchange) {
     viste.add(id);
     nuove.push({
       ...m, id, conferme: null, providers: [], unaFonte: false, fonte: 'import-file', ...(exchange ? { exchange } : {}),
+      idImport, origine: { formato, ...file, ...m.origine },
       avvisi: m.direzione === 'uscita'
         ? ['Uscita da file: verifica tipo (vendita, spesa o trasferimento tra wallet propri) prima di confermare.'] : [],
     });
   }
-  if (nuove.length) await salvaProposte(nuove);
-  return { nuove: nuove.length, duplicate: validi.length - nuove.length, scartate: movimenti.length - validi.length, ignorate };
+  const scartate = movimenti.length - validi.length;
+  const perAnno = riepilogoPerAnno(nuove.map((n) => ({ data: n.data, direzione: n.direzione })));
+  // Anteprima: niente scrittura, solo i conteggi e in quali anni cadrebbero le nuove proposte.
+  if (anteprima) return { anteprima: true, nuove: nuove.length, duplicate: validi.length - nuove.length, scartate, ignorate, perAnno };
+  // Solo gli anni scelti: le altre righe non diventano proposte (restano nel file, si reimportano quando serve).
+  const scelte = anni ? nuove.filter((n) => anni.includes(Number(n.data?.slice(0, 4)))) : nuove;
+  const aggiunte = scelte.length ? (await salvaProposte(scelte)).length : 0;
+  const fuoriAnni = nuove.length - scelte.length;
+  return { nuove: aggiunte, duplicate: validi.length - aggiunte - fuoriAnni, scartate, ignorate, ...(anni ? { fuoriAnni } : {}) };
 }
 
 // Esito: { richiedeMapping, intestazioni, mappingProposto } se il formato CSV è sconosciuto e va
 // confermato; altrimenti { formato, nuove, duplicate, scartate, ignorate }.
-export async function importaDaFile(contenuto, { formato = 'auto', mapping, config, conferma = false, ai = chiamaAI } = {}) {
+export async function importaDaFile(contenuto, { formato = 'auto', mapping, config, conferma = false, ai = chiamaAI, nomeFile, anteprima = false, anni } = {}) {
+  if (anni != null && !(Array.isArray(anni) && anni.length && anni.every(Number.isInteger))) throw new Error('Anni non validi');
+  const opz = { anteprima, anni };
   if (formato === 'json' || (formato === 'auto' && /^\s*[[{]/.test(contenuto))) {
-    return { formato: 'json', ...(await salvaDaFile(parseJsonImport(contenuto), 0)) };
+    return { formato: 'json', ...(await salvaDaFile(parseJsonImport(contenuto), 0, undefined, { formato: 'json', nomeFile, ...opz })) };
   }
-  let righe = parseCsv(contenuto);
+  // Gli export di wallet ed exchange hanno un movimento per riga: una virgoletta spaiata non ne unisce due.
+  let righe = parseCsv(contenuto, { multiriga: false });
   if (righe.length < 2) throw new Error('File vuoto o senza righe di dati');
   // Coinbase antepone alcune righe di presentazione all'intestazione: la cerco nelle prime 10.
   if (formato === 'auto' && !rilevaFormato(righe[0])) {
@@ -307,17 +298,17 @@ export async function importaDaFile(contenuto, { formato = 'auto', mapping, conf
   const noto = formato === 'auto' ? rilevaFormato(righe[0]) : formato;
   if (FORMATI_EXCHANGE[noto]) {
     const { movimenti, ignorate } = parseExchange(righe, FORMATI_EXCHANGE[noto]);
-    return { formato: noto, ...(await salvaDaFile(movimenti, ignorate, noto)) };
+    return { formato: noto, ...(await salvaDaFile(movimenti, ignorate, noto, { formato: noto, nomeFile, ...opz })) };
   }
   if (noto === 'kraken') {
     const { movimenti, ignorate } = parseKraken(righe);
-    return { formato: noto, ...(await salvaDaFile(movimenti, ignorate, noto)) };
+    return { formato: noto, ...(await salvaDaFile(movimenti, ignorate, noto, { formato: noto, nomeFile, ...opz })) };
   }
-  if (PARSER_CSV[noto]) return { formato: noto, ...(await salvaDaFile(PARSER_CSV[noto](righe), 0)) };
+  if (PARSER_CSV[noto]) return { formato: noto, ...(await salvaDaFile(PARSER_CSV[noto](righe), 0, undefined, { formato: noto, nomeFile, ...opz })) };
 
   if (mapping) {
     validaMapping(mapping, righe[0].length);
-    return { formato: 'mapping', ...(await salvaDaFile(parseConMapping(righe, mapping), 0)) };
+    return { formato: 'mapping', ...(await salvaDaFile(parseConMapping(righe, mapping), 0, undefined, { formato: 'mapping', nomeFile, ...opz })) };
   }
   // Righe (anche se hashate) e importi vanno al provider AI: stessa autorizzazione della chat (FP-036).
   if (!config?.ai?.autorizzaDatiFiscali && conferma !== true) {

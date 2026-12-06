@@ -3,9 +3,10 @@
 import { onMounted, onUnmounted } from 'vue';
 import { richiesta, chiudiRichiesta } from '../../composables/useConferma.js';
 
-const alTasto = (e) => { if (e.key === 'Escape' && richiesta.value) chiudiRichiesta(false); };
-onMounted(() => window.addEventListener('keydown', alTasto));
-onUnmounted(() => window.removeEventListener('keydown', alTasto));
+// In fase di cattura e fermando l'evento: Esc chiude solo la conferma, non anche il popup che sta sotto.
+const alTasto = (e) => { if (e.key === 'Escape' && richiesta.value) { e.stopImmediatePropagation(); chiudiRichiesta(false); } };
+onMounted(() => window.addEventListener('keydown', alTasto, true));
+onUnmounted(() => window.removeEventListener('keydown', alTasto, true));
 </script>
 
 <template>

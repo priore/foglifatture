@@ -7,6 +7,7 @@ import path from 'node:path';
 const TEMPLATES_DEFAULT_DIR = path.join(import.meta.dirname, '..', 'templates-default');
 
 async function leggiTemplate(id) {
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(id)) return Promise.reject(Object.assign(new Error('Template non valido'), { code: 'ENOENT' }));
   const dir = path.join(TEMPLATES_DEFAULT_DIR, id);
   const [layoutHtml, layoutCss, templateJson] = await Promise.all([
     readFile(path.join(dir, 'layout.html'), 'utf-8'),

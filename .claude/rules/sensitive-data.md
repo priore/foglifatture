@@ -19,6 +19,14 @@ This repository is published on GitHub and accepts contributions. Nothing sensit
 - Commit author and committer must be the public identity configured for the repo (`git config user.name/user.email`, noreply address), never a personal address.
 - Files that are not meant for contributors (build scripts for signed installers, maintainer-only notes, private skills, local settings) must not be tracked in the public repository.
 
+## Secrets in the working session
+
+Secret values (`.env`, API keys, tokens, private keys, cloud client files) never go to the terminal, chat or logs.
+- Check only that a variable or file exists or is non-empty: `grep -c`, `grep -l`, `grep -q`, `cut -d= -f1`, or `python3 .claude/hooks/safecfg.py FILE` (values masked).
+- Search the code with `git grep` or `rg` (they skip gitignored files). A recursive `grep -r` walks into `.env`: allowed only with `-l`/`-c`/`-q`, `--include` or `--exclude=*.env`.
+- If a value is shown by mistake, rotate it (new random value, restart the service) and say so.
+- The `PreToolUse` hook `.claude/hooks/block-credential-exposure.py` enforces this for shell commands; extend it when a new leak path appears instead of relying on discipline.
+
 ## Automated checks
 
 - `scripts/git-hooks/` provides opt-in `pre-commit`, `post-commit` and `pre-push` hooks (`sh scripts/git-hooks/install.sh`). They block sensitive files and personal data in staged lines and, on pushes to GitHub, check the identity of the commits.

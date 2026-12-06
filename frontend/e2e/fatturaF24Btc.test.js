@@ -124,3 +124,36 @@ test('Bitcoin: la vista si apre, il registro mostra i movimenti e i pulsanti ris
   await page.keyboard.press('Escape');
   ui.verificaNessunErrore();
 });
+
+test('fattura valuta estera: «Rigenera fattura» mantiene la valuta e il cambio congelati', async () => {
+  const { page } = ui;
+  const url = `/api/invoice/2026/4/${CLI.it}`;
+  const valuta = { valutaCodice: 'USD', valutaCambio: 1.1, valutaFonte: 'Banca d\'Italia', valutaDataQuotazione: '2026-04-30' };
+  const gen = await ui.amb.api('POST', url + '/genera', { data: '2026-04-30', ...valuta });
+  assert.ok(gen.stato < 300, `generazione: ${gen.stato}`);
+  await ui.vai(`/fattura?anno=2026&mese=4&cliente=${CLI.it}`);
+  await pulsante(page, /Rigenera fattura n\./).click();
+  await page.waitForTimeout(900);
+  const dopo = (await ui.amb.api('GET', url)).corpo;
+  assert.equal(dopo.valutaFattura?.codice, 'USD');
+  assert.equal(dopo.valutaFattura?.cambio, 1.1);
+  ui.verificaNessunErrore();
+});
+
+test('fattura importata a più righe: la scheda non mostra ore e tariffa prese da timesheet o cliente', async () => {
+  const { page } = ui;
+  const originale = (await ui.amb.api('GET', `/api/invoice/2026/1/${CLI.it}/xml`)).testo;
+  const [riga] = originale.match(/<DettaglioLinee>[\s\S]*?<\/DettaglioLinee>/);
+  const xml = originale.replace(riga, riga + riga)
+    .replace(/(<DatiGeneraliDocumento>[\s\S]*?<Data>)[^<]+/, '$12026-10-15');
+  const fd = new FormData();
+  fd.append('file', new Blob([xml]), 'IT01234567890_RIGHE.xml');
+  const r = await ui.amb.api('POST', '/api/import/fattura', fd);
+  assert.equal(r.stato, 200, r.testo.slice(0, 200));
+  assert.equal(r.corpo.oreTotali, null);
+  await ui.vai(`/fattura?anno=2026&mese=10&cliente=${r.corpo.clienteId}`);
+  await page.getByRole('cell', { name: 'Imponibile', exact: true }).first().waitFor();
+  const testo = await page.innerText('body');
+  assert.doesNotMatch(testo, /Ore totali mensili|Tariffa oraria\s*€|per un totale di [\d.]+ ore/);
+  ui.verificaNessunErrore();
+});

@@ -1,5 +1,6 @@
 // Gestione del timesheet mensile: creazione griglia giorni, salvataggio, lettura.
 import { readJson, writeJson, listKeys } from '../lib/jsonStore.js';
+import { verificaChiaveMese } from '../lib/parametriPercorso.js';
 import { calcolaOreGiorno, calcolaTotaleMensile, contaGiorniPerStato } from './timeCalculator.js';
 
 const GIORNI_SETTIMANA = ['Domenica', 'Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì', 'Sabato'];
@@ -41,12 +42,14 @@ function generaGrigliaVuota(anno, mese) {
 }
 
 export async function getTimesheet(anno, mese, clienteId) {
+  verificaChiaveMese(anno, mese, clienteId);
   const esistente = await readJson(percorsoFile(anno, mese, clienteId), null);
   if (esistente) return esistente;
   return { anno, mese, clienteId, giorni: generaGrigliaVuota(anno, mese) };
 }
 
 export async function saveTimesheet(anno, mese, clienteId, giorni) {
+  verificaChiaveMese(anno, mese, clienteId);
   const timesheet = { anno, mese, clienteId, giorni };
   await writeJson(percorsoFile(anno, mese, clienteId), timesheet);
   return timesheet;

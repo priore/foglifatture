@@ -7,6 +7,7 @@ import passport from 'passport';
 import path from 'node:path';
 import { configuraPassport, isAuthConfigurato, richiedeAutenticazione } from './lib/auth.js';
 import { logger } from './lib/logger.js';
+import { rispostaErroreClient, corpoPredefinito } from './lib/erroriHttp.js';
 import { authRoutes } from './routes/authRoutes.js';
 import { configRoutes } from './routes/configRoutes.js';
 import { timesheetRoutes } from './routes/timesheetRoutes.js';
@@ -42,6 +43,7 @@ const PORT = process.env.PORT || 1969;
 const app = express();
 
 app.use(express.json());
+app.use(corpoPredefinito);
 
 // Log di ogni richiesta API: utile per capire cosa stava facendo l'utente
 // quando si verifica un problema (es. prima di un invio PEC fallito).
@@ -100,7 +102,8 @@ app.get('/{*splat}', (req, res) => {
 // Error handler globale: qualunque eccezione non gestita nelle route finisce
 // nel log invece che sparire in console, con il dettaglio per poter intervenire.
 app.use((err, req, res, next) => {
-  if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ errore: 'File troppo grande: supera la dimensione massima consentita per questo import' });
+  const client = rispostaErroreClient(err); // JSON malformato, parametro non valido, corpo troppo grande: errori del client
+  if (client) return res.status(client.stato).json({ errore: client.errore });
   logger.error(`Errore non gestito su ${req.method} ${req.originalUrl}`, { errore: err.message, stack: err.stack });
   res.status(500).json({ errore: 'Errore interno del server' });
 });

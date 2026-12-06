@@ -19,6 +19,7 @@ const props = defineProps({
   forfettario: { type: Object, required: true }, // config.forfettario
   fatturazione: { type: Object, required: true }, // config.fatturazione: bollo e dati di pagamento
   walletBtc: { type: Array, required: true }, // config.walletBtc: [{ etichetta, indirizzo }]
+  indirizziNoti: { type: Array, default: () => [] }, // config.indirizziNoti: [{ indirizzo, etichetta, categoria }]
   importBtc: { type: Object, required: true }, // config.importBtc: import automatico transazioni (FP-014)
 });
 // Indirizzo di default proposto negli incassi BTC:
@@ -333,6 +334,22 @@ function selezionaCodice(codice) {
           <button type="button" class="btn btn-ok" @click="aggiungiWalletBtc">+ Aggiungi indirizzo</button>
         </div>
 
+        <h3 class="sotto-titolo">Indirizzi noti</h3>
+        <p class="note-legal">Indirizzi di controparte che hai etichettato nell'import BTC: servono a suggerire il tipo (acquisto, ricevuto, trasferimento). Si aggiungono dalla conferma di una transazione.</p>
+        <p v-if="!indirizziNoti.length" class="note-legal">Nessun indirizzo salvato.</p>
+        <div v-for="(n, i) in indirizziNoti" :key="n.indirizzo" class="form-grid" style="align-items:end;margin-top:8px">
+          <div class="field"><label>{{ { exchange: 'Exchange', 'mio-wallet': 'Mio wallet', persona: 'Persona' }[n.categoria] }}</label><input v-model="n.etichetta" placeholder="Etichetta"></div>
+          <div class="field">
+            <label>Indirizzo</label>
+            <div style="display:flex;gap:6px">
+              <input :value="n.indirizzo" readonly style="flex:1">
+              <button type="button" class="btn-icon" title="Rimuovi" aria-label="Rimuovi indirizzo noto" @click="indirizziNoti.splice(i, 1)">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
         <h3 class="sotto-titolo">Import automatico transazioni</h3>
         <p class="note-legal">
           Controlla periodicamente gli indirizzi qui sopra (mai altri) e propone le transazioni nuove nella vista Bitcoin (Importa BTC):
@@ -353,6 +370,21 @@ function selezionaCodice(codice) {
         <p v-if="!importBtc.avvisoPrivacyAccettato || !walletBtc.length" class="note-legal">
           Per attivarlo servono almeno un indirizzo wallet e l'accettazione dell'avviso privacy.
         </p>
+
+        <h3 class="sotto-titolo">Riconoscimento exchange</h3>
+        <p class="note-legal">
+          Privacy: per riconoscere se una controparte è un exchange, l'indirizzo della controparte di ogni nuova transazione (non i tuoi indirizzi),
+          insieme al tuo indirizzo IP, viene inviato a cryptolabel.io. Il risultato resta salvato sul computer. Il tipo è solo un suggerimento.
+        </p>
+        <div class="field full riga-check">
+          <input id="import-btc-etichette-avviso" type="checkbox" class="checkbox-app" v-model="importBtc.etichetteEsterneAvviso">
+          <label for="import-btc-etichette-avviso">Ho letto l'avviso privacy e accetto l'invio degli indirizzi di controparte a cryptolabel.io</label>
+        </div>
+        <div class="field full riga-check">
+          <input id="import-btc-etichette" type="checkbox" class="checkbox-app" v-model="importBtc.etichetteEsterneAbilitate" :disabled="!importBtc.etichetteEsterneAvviso">
+          <label for="import-btc-etichette">Riconosci gli exchange in automatico</label>
+        </div>
+        <p v-if="!importBtc.etichetteEsterneAvviso" class="note-legal">Per attivarlo accetta prima l'avviso privacy.</p>
         <div class="form-grid riga-import">
           <div class="field"><label for="import-btc-intervallo">Controlla ogni (minuti)</label><input id="import-btc-intervallo" type="number" min="1" v-model.number="importBtc.intervalloMinuti"></div>
           <p v-if="capacita.piattaforma !== 'desktop'" class="note-legal field-full full">Controllato quando apri l'app e, se il sistema lo consente, in background: l'intervallo è un minimo tra due controlli.</p>

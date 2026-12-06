@@ -142,6 +142,38 @@ test('scadenza di pagamento: modificabile anche dopo accettazione SDI', async ()
   assert.equal((await amb.api('PATCH', `/api/invoice/${ANNO}/11/${CLI.it}/scadenza-pagamento`, { dataScadenzaPagamento: '2026-01-01' })).stato, 404);
 });
 
+test('pagamento a rate: congelate in emissione, XML TP01; rifiuti, rigenerazione e ritorno al pagamento unico', async () => {
+  const url = `/api/invoice/${ANNO}/4/${CLI.rivalsa}`;
+  const corpo = { importo: 1000, descrizione: 'Progetto a rate', data: `${ANNO}-04-15` };
+  const rate = [{ scadenza: `${ANNO}-06-30`, importo: 520 }, { scadenza: `${ANNO}-05-31`, importo: 520 }];
+  // Imprevisti: somma diversa dal netto (1000 + rivalsa 4%), una rata sola, scadenza prima della fattura.
+  assert.equal((await generaFattura(amb, ANNO, 4, CLI.rivalsa, { ...corpo, rate: [rate[0], { ...rate[1], importo: 480 }] })).stato, 400, 'somma = imponibile senza rivalsa');
+  assert.equal((await generaFattura(amb, ANNO, 4, CLI.rivalsa, { ...corpo, rate: [rate[0]] })).stato, 400);
+  assert.equal((await generaFattura(amb, ANNO, 4, CLI.rivalsa, { ...corpo, rate: [rate[0], { ...rate[1], scadenza: `${ANNO}-04-01` }] })).stato, 400);
+  assert.equal((await inv(4, CLI.rivalsa)).stato, 404, 'nessuna fattura salvata dai tentativi invalidi');
+  assert.equal((await generaFattura(amb, ANNO, 1, CLI.rivalsa, { rate: [rate[0]] })).stato, 409, 'fattura accettata: prima il blocco SDI, poi le rate');
+
+  const emessa = await generaFattura(amb, ANNO, 4, CLI.rivalsa, { ...corpo, rate });
+  assert.equal(emessa.stato, 200, emessa.testo);
+  assert.deepEqual(emessa.corpo.rate.map((r) => r.scadenza), [`${ANNO}-05-31`, `${ANNO}-06-30`], 'ordinate per scadenza');
+  const xml = (await amb.api('GET', `${url}/xml`)).testo;
+  assert.match(xml, /<CondizioniPagamento>TP01<\/CondizioniPagamento>/);
+  assert.equal(xml.match(/<DettaglioPagamento>/g).length, 2);
+  assert.equal(xml.match(/<ImportoPagamento>520.00<\/ImportoPagamento>/g).length, 2);
+
+  // Rigenerazione senza `rate` (client che non le conosce): restano se tornano col netto, spariscono se l'importo cambia.
+  const stessa = await generaFattura(amb, ANNO, 4, CLI.rivalsa, corpo);
+  assert.equal(stessa.corpo.numero, emessa.corpo.numero);
+  assert.equal(stessa.corpo.rate.length, 2);
+  assert.equal((await generaFattura(amb, ANNO, 4, CLI.rivalsa, { ...corpo, importo: 1200 })).corpo.rate, null);
+  const unico = (await amb.api('GET', `${url}/xml`)).testo;
+  assert.match(unico, /<CondizioniPagamento>TP02<\/CondizioniPagamento>/);
+  assert.match(unico, /<ImportoPagamento>1248.00<\/ImportoPagamento>/, 'pagamento unico = 1200 + rivalsa 4%');
+  // Rate tolte esplicitamente.
+  await generaFattura(amb, ANNO, 4, CLI.rivalsa, { ...corpo, rate });
+  assert.equal((await generaFattura(amb, ANNO, 4, CLI.rivalsa, { ...corpo, rate: [] })).corpo.rate, null);
+});
+
 test('nota di credito: richiede conferma e fattura accettata; poi storna e blocca ulteriori emissioni', async () => {
   const base = `/api/invoice/${ANNO}/1/${CLI.rivalsa}/nota-credito`;
   assert.equal((await amb.api('POST', base, {})).stato, 400, 'senza conferma');

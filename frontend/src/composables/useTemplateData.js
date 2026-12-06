@@ -54,8 +54,8 @@ function preparaPagamento(p, props) {
     qrEtichetta = 'Paga in Bitcoin';
   } else if (mostraIban) {
     const nome = (p.intestatario || props.fornitore.denominazione).slice(0, 70);
-    qr = qrSvg(['BCD', '002', '1', 'SCT', '', nome, ibanPulito, `EUR${Number(props.nettoAPagare).toFixed(2)}`, '', '', `Fattura ${props.numero}`].join('\n'));
-    qrEtichetta = 'Paga con bonifico';
+    qr = qrSvg(['BCD', '002', '1', 'SCT', '', nome, ibanPulito, `EUR${Number(props.rate?.[0]?.importo ?? props.nettoAPagare).toFixed(2)}`, '', '', `Fattura ${props.numero}`].join('\n'));
+    qrEtichetta = props.rate?.length ? 'Paga la prima rata con bonifico' : 'Paga con bonifico';
   }
   const scadenza = props.dataScadenzaPagamento ?? aggiungiGiorni(props.data, p.giorniScadenza);
   return {
@@ -63,7 +63,10 @@ function preparaPagamento(p, props) {
     mostraIban, ibanFormattato: ibanPulito.replace(/(.{4})/g, '$1 ').trim(),
     intestatario: p.intestatario,
     btcAddress: p.btcAddress,
-    scadenzaFormattata: formattaData(scadenza),
+    // Rate: una sola riga nel riquadro, così i template non cambiano.
+    scadenzaFormattata: props.rate?.length
+      ? `in ${props.rate.length} rate: ${props.rate.map((r) => `${formattaEuro(r.importo)} € entro il ${formattaData(r.scadenza)}`).join(', ')}`
+      : formattaData(scadenza),
     qrSvg: qr, qrEtichetta,
   };
 }

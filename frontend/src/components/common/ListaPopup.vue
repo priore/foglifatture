@@ -7,7 +7,7 @@ import { useTouch } from '../../composables/useTouch.js';
 import { iniziale, inizialiDi } from '../../composables/useIniziali.js';
 const SOGLIA_RICERCA = 8;
 const props = defineProps({
-  // [{ value, label, disabled? }] oppure intestazione di gruppo [{ gruppo: true, label }]
+  // [{ value, label, disabled?, descrizione? }] oppure intestazione di gruppo [{ gruppo: true, label }]
   voci: { type: Array, required: true },
   modelValue: { default: null },
   titolo: { type: String, required: true },
@@ -61,7 +61,7 @@ onUnmounted(() => window.removeEventListener('keydown', alTasto));
             <li v-if="v.gruppo" class="lista-gruppo">{{ v.label }}</li>
             <li v-else-if="v.disabled" class="lista-gruppo">{{ v.label }}</li>
             <li v-else>
-              <button type="button" role="option" class="lista-voce" :class="{ selezionata: v.value === bozza }" :aria-selected="v.value === bozza" @click="bozza = v.value" @dblclick="emit('conferma', v.value)">{{ v.label || '—' }}</button>
+              <button type="button" role="option" class="lista-voce" :class="{ selezionata: v.value === bozza }" :aria-selected="v.value === bozza" @click="bozza = v.value" @dblclick="emit('conferma', v.value)">{{ v.label || '—' }}<small v-if="v.descrizione" class="lista-voce-descr">{{ v.descrizione }}</small></button>
             </li>
           </template>
           <li v-if="!visibili.length" class="lista-gruppo">Nessun risultato.</li>

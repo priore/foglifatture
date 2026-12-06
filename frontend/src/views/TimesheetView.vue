@@ -96,10 +96,10 @@ async function inviaEmail() {
     const oggetto = `Timesheet ${String(mese.value).padStart(2, '0')}/${anno.value}`;
     const corpo = `Buongiorno,\n\nin allegato il timesheet relativo al mese di ${String(mese.value).padStart(2, '0')}/${anno.value}.\n\nCordiali saluti.`;
     const emailDest = clienteCorrente.value.email;
-    const risultato = await inviaPdfEmail(pdfBlob, nomeFile, emailDest, oggetto, corpo);
-    esitoEmail.value = risultato.modalita === 'mail-app-mac'
+    const risultato = await inviaPdfEmail(pdfBlob, nomeFile, emailDest, oggetto, corpo, { tipo: 'timesheet', anno: anno.value, mese: mese.value, clienteId: clienteId.value });
+    esitoEmail.value = risultato.messaggio ?? (risultato.modalita === 'mail-app-mac'
       ? 'Bozza aperta in Mail con allegato pronto'
-      : 'PDF salvato e rivelato nel file manager: trascinalo nella mail appena aperta';
+      : 'PDF salvato e rivelato nel file manager: trascinalo nella mail appena aperta');
   } catch (err) {
     esitoEmail.value = `Errore: ${err.message}`;
   } finally {

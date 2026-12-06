@@ -1,6 +1,5 @@
 // Client API centralizzato: tutte le chiamate al backend passano da qui,
 // così ogni componente resta ignaro di URL, header e gestione errori HTTP.
-import { registro } from '../registroEstensioni.js';
 
 const BASE_URL = '/api';
 
@@ -17,7 +16,6 @@ export async function richiesta(percorso, opzioni = {}) {
     if (corpo.tipo) errore.tipo = corpo.tipo;
     if (corpo.codice) errore.codice = corpo.codice;
     if (corpo.previsione) errore.previsione = corpo.previsione;
-    registro.suRispostaNegata?.(risposta, corpo);
     throw errore;
   }
   const tipo = risposta.headers.get('content-type') || '';
@@ -268,6 +266,8 @@ export const api = {
   }),
   // Prezzo BTC/EUR di chiusura al 31/12 dell'anno (backend, Binance), per precompilare il Quadro RW
   prezzoStoricoBtc: (anno) => richiesta(`/forfettario/btc/rw/prezzo-storico?anno=${anno}`), // { prezzoEurBtc, fonte }
+  prezzoGiornoBtc: (data) => richiesta(`/forfettario/btc/rw/prezzo-storico?data=${data}`), // { prezzoEurBtc, fonte } chiusura del giorno
+  prezzoMomentoBtc: (ora) => richiesta(`/forfettario/btc/rw/prezzo-storico?ora=${encodeURIComponent(ora)}`), // { prezzoEurBtc, fonte } prezzo al minuto
   impostaExchangeRiferimentoBtc: (exchange) => richiesta('/forfettario/btc/rw/exchange-riferimento', { method: 'PUT', body: JSON.stringify({ exchange }) }),
   // Registro lotti BTC (FP-012/013): movimenti manuali, lotti LIFO, plusvalenze, RW
   movimentiBtc: () => richiesta('/forfettario/btc/movimenti'),
@@ -282,13 +282,16 @@ export const api = {
   impostaValoreMercatoBtc: (anno, prezzoEurBtc, fonte) => richiesta('/forfettario/btc/rw/valore-mercato', { method: 'PUT', body: JSON.stringify({ anno, prezzoEurBtc, fonte }) }),
   proposteImportBtc: () => richiesta('/forfettario/btc/import'),
   controllaImportBtc: () => richiesta('/forfettario/btc/import/controlla', { method: 'POST' }),
+  ricordaIndirizzoBtc: (dati) => richiesta('/forfettario/btc/import/indirizzi-noti', { method: 'POST', body: JSON.stringify(dati) }),
   azioneProposta: (id, azione, dati = {}) => richiesta(`/forfettario/btc/import/proposte/${id}/${azione}`, { method: 'POST', body: JSON.stringify(dati) }),
-  importaFileBtc: (file, { formato = 'auto', mapping, conferma = false } = {}) => {
+  importaFileBtc: (file, { formato = 'auto', mapping, conferma = false, anteprima = false, anni } = {}) => {
     const form = new FormData();
     form.append('file', file);
     form.append('formato', formato);
     if (mapping) form.append('mapping', JSON.stringify(mapping));
     if (conferma) form.append('conferma', 'true');
+    if (anteprima) form.append('anteprima', 'true');
+    if (anni) form.append('anni', JSON.stringify(anni));
     return fetch(`${BASE_URL}/forfettario/btc/import/file`, { method: 'POST', body: form })
       .then(async (r) => {
         const corpo = await r.json().catch(() => ({}));

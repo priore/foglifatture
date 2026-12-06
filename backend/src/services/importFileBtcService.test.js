@@ -59,11 +59,25 @@ test('Sparrow: ingresso e uscita, righe senza data scartate', async () => {
   assert.equal(uscita.txid, TX2);
 });
 
+test('virgoletta spaiata: non unisce la riga a quella successiva', async () => {
+  const csv = `transaction_hash,label,confirmations,value,timestamp\n${TX1},"nota,10,0.005,2026-03-15 10:00\n${TX2},x",10,0.002,2026-03-16 10:00`;
+  assert.equal((await importaDaFile(csv)).nuove, 2, 'la riga successiva resta una riga a sé');
+  assert.deepEqual((await leggiProposte()).proposte.map((p) => p.satoshi).sort(), [200000, 500000]);
+});
+
 test('reimport dello stesso file: nessuna proposta duplicata', async () => {
   const csv = `transaction_hash,label,confirmations,value,timestamp\n${TX1},,10,0.005,2026-03-15 10:00`;
   assert.equal((await importaDaFile(csv)).nuove, 1);
   const r = await importaDaFile(csv);
   assert.deepEqual([r.nuove, r.duplicate], [0, 1]);
+});
+
+test('stesso file importato due volte in parallelo: le nuove riportate sono quelle salvate', async () => {
+  const csv = `transaction_hash,label,confirmations,value,timestamp\n${TX1},,10,0.005,2026-03-15 10:00`;
+  const esiti = await Promise.all([importaDaFile(csv), importaDaFile(csv)]);
+  assert.equal(esiti.reduce((n, e) => n + e.nuove, 0), 1);
+  assert.equal(esiti.reduce((n, e) => n + e.duplicate, 0), 1);
+  assert.equal((await leggiProposte()).proposte.length, 1);
 });
 
 test('Kraken: trade con controvalore EUR, depositi/prelievi ignorati', async () => {
@@ -164,4 +178,70 @@ o5,2026-06-04T10:00:00Z,Buy,ETH_EUR,2000,1,1,EUR,2000`;
   assert.deepEqual([r.formato, r.nuove, r.ignorate], ['onetrading', 3, 1]);
   const { proposte } = await leggiProposte();
   assert.equal(proposte.find((p) => p.tipoSuggerito === 'ricevuto').valoreEur, undefined);
+});
+
+test('idImport comune a tutte le proposte di un file, diverso per un altro file; origine con formato, nome file, riga ed etichetta', async () => {
+  const csv = `id,datetime_tz_CET,type,sent_amount,sent_currency,sent_value_EUR,received_amount,received_currency,received_value_EUR,fee_amount,fee_currency,fee_value_EUR
+1,2024-03-01 10:00:00,buy,100,EUR,100,0.001,BTC,100,0,EUR,0
+2,2024-04-01 10:00:00,received,,,,0.0005,BTC,40,0,EUR,0
+3,2024-05-01 10:00:00,sell,0.0002,BTC,30,30,EUR,30,0,EUR,0`;
+  await importaDaFile(csv, { nomeFile: 'binance-2024.csv' });
+  const { proposte } = await leggiProposte();
+  assert.equal(proposte.length, 3);
+  assert.equal(new Set(proposte.map((p) => p.idImport)).size, 1);
+  assert.match(proposte[0].idImport, /^IMP-F-/);
+  assert.deepEqual(proposte.map((p) => p.origine), [
+    { formato: 'binance', nomeFile: 'binance-2024.csv', riga: 1, etichetta: 'buy' },
+    { formato: 'binance', nomeFile: 'binance-2024.csv', riga: 2, etichetta: 'received' },
+    { formato: 'binance', nomeFile: 'binance-2024.csv', riga: 3, etichetta: 'sell' },
+  ]);
+  await importaDaFile(`Date (UTC),Label,Value,Balance,Txid\n2026-03-15 10:00:00,x,500000,500000,${TX1}\n`);
+  const dopo = (await leggiProposte()).proposte;
+  assert.equal(dopo.length, 4);
+  assert.notEqual(dopo[3].idImport, dopo[0].idImport);
+  assert.deepEqual(dopo[3].origine, { formato: 'sparrow', riga: 1 }); // nessuna colonna tipo: etichetta assente
+});
+
+test('confermaProposta porta idImport e origine (con la fonte) sul movimento', async () => {
+  const csv = `txid,refid,time,type,subtype,aclass,asset,amount,fee,balance
+,R1,2026-02-01 10:00:00,trade,,currency,XXBT,0.002,0,0.002
+,R1,2026-02-01 10:00:00,trade,,currency,ZEUR,-150,0,0`;
+  await importaDaFile(csv, { nomeFile: 'kraken.csv' });
+  const [p] = (await leggiProposte()).proposte;
+  await confermaProposta(p.id, { costoEur: 150 });
+  const [m] = (await leggiMovimenti()).ingressi;
+  assert.equal(m.idImport, p.idImport);
+  assert.deepEqual(m.origine, { fonte: 'import-file', formato: 'kraken', nomeFile: 'kraken.csv', riga: 1, etichetta: 'trade' });
+});
+
+test('mapping generico: etichetta dalla colonna tipo se indicata', async () => {
+  const csv = 'Giorno,Quantita,Verso\n2026-01-05,0.001,deposit\n2026-01-06,0.0005,send\n';
+  await importaDaFile(csv, { mapping: { colonnaData: 0, colonnaImporto: 1, unita: 'btc', colonnaTxid: null, colonnaEur: null, colonnaTipo: 2 } });
+  const { proposte } = await leggiProposte();
+  assert.deepEqual(proposte.map((p) => [p.direzione, p.origine.etichetta, p.origine.formato]), [['ingresso', 'deposit', 'mapping'], ['uscita', 'send', 'mapping']]);
+});
+
+const CSV_ANNI = `id,datetime_tz_CET,type,sent_amount,sent_currency,sent_value_EUR,received_amount,received_currency,received_value_EUR,fee_amount,fee_currency,fee_value_EUR
+1,2024-03-01 10:00:00,buy,100,EUR,100,0.001,BTC,100,0,EUR,0
+2,2024-04-01 10:00:00,received,,,,0.0005,BTC,40,0,EUR,0
+3,2026-05-01 10:00:00,sell,0.0002,BTC,30,30,EUR,30,0,EUR,0`;
+
+test('anteprima per anno: conteggi senza scrivere nulla; poi import dei soli anni scelti', async () => {
+  const prova = await importaDaFile(CSV_ANNI, { nomeFile: 'a.csv', anteprima: true });
+  assert.equal(prova.anteprima, true);
+  assert.equal(prova.nuove, 3);
+  assert.deepEqual(prova.perAnno, [{ anno: 2024, ingressi: 2, uscite: 0, totale: 2 }, { anno: 2026, ingressi: 0, uscite: 1, totale: 1 }]);
+  assert.equal((await leggiProposte()).proposte.length, 0, 'nessuna proposta scritta');
+  const solo = await importaDaFile(CSV_ANNI, { nomeFile: 'a.csv', anni: [2024] });
+  assert.deepEqual([solo.nuove, solo.fuoriAnni, solo.duplicate], [2, 1, 0]);
+  assert.deepEqual((await leggiProposte()).proposte.map((p) => p.data.slice(0, 4)), ['2024', '2024']);
+  // Lo stesso file di nuovo: le due già note sono duplicati, quella fuori dagli anni scelti resta fuori.
+  const di_nuovo = await importaDaFile(CSV_ANNI, { nomeFile: 'a.csv', anni: [2024, 2026] });
+  assert.deepEqual([di_nuovo.nuove, di_nuovo.duplicate], [1, 2]);
+  assert.equal((await importaDaFile(CSV_ANNI, { anteprima: true })).nuove, 0, 'tutto già noto');
+});
+
+test('anni dell\'import non validi rifiutati prima di leggere il file', async () => {
+  for (const anni of [[], ['2024'], [2024.5], 2024, {}]) await assert.rejects(importaDaFile(CSV_ANNI, { anni }), /Anni non validi/);
+  assert.equal((await leggiProposte()).proposte.length, 0);
 });
