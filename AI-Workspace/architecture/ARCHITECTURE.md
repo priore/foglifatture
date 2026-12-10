@@ -45,6 +45,7 @@ Confidence: 🟢 confermato da codice · 🟡 inferito · 🔴 ipotesi
 
 🟢 1. `FatturaView.vue` → `api.generaFattura` → `POST /api/invoice/:anno/:mese/:clienteId/genera`.
 2. `invoiceRoutes.js`: risolve cliente e config, calcola da timesheet (`calcolaCompenso`) o prende importo libero, controlla soglia, numero e data, applica trattamento estero/valuta, rivalsa e dati di pagamento, salva con `saveInvoice`.
+   - Cliente disattivato senza fattura in quel mese: risposta 409; la rigenerazione di una fattura esistente resta possibile.
 3. `GET .../xml`: rigenera con `generaXmlFatturaPA`, valida con `fatturaPaXmlValidator`, restituisce l'allegato.
 4. `POST .../invia-pec`: rigenera l'XML e invia via `inviaFatturaViaPec` (nodemailer).
 5. Ricevute: `POST /api/sdi/controlla` (manuale) o polling in background → `controllaRicevuteSdi` (imapflow + mailparser), archiviazione su disco, notifica desktop. Cronologia aggregata in `/api/sdi/cronologia`.
@@ -73,7 +74,7 @@ Confidence: 🟢 confermato da codice · 🟡 inferito · 🔴 ipotesi
 
 🟢 Flusso dei dati: le rate incassate in BTC delle fatture (`invoiceService`) diventano lotti di tipo `incasso`; si sommano gli ingressi manuali (`movimentiBtcService`). Le uscite consumano i lotti in LIFO (`lottiBtcService`, nucleo puro senza I/O, funzioni async in fondo al file). Da lì: plusvalenze con riporto minusvalenze, IVCA, saldo al 31/12.
 
-🟢 Consumatori del registro: `stimaVersamentiService.righeCripto` (righe F24 1715, 1727, 1728, 1729; solo se la regola dell'anno ha la sezione `cripto`, altrimenti avviso), `exportService` (sezioni lotti, uscite, riepilogo in coda al CSV per il commercialista), dashboard (tab Bitcoin) e vista `/bitcoin`.
+🟢 Consumatori del registro: `stimaVersamentiService.righeCripto` (righe F24 1715, 1727, 1728, 1729; solo se la regola dell'anno ha la sezione `cripto`, altrimenti avviso), `exportService` (sezioni lotti, uscite, riepilogo in coda al CSV per il commercialista), vista `/bitcoin`.
 
 🟢 Import: `importBtcService` interroga due provider compatibili con l'API mempool.space (primario e di riserva, `importBtc.urlPrimario`/`urlFallback`), confronta le risposte e salva proposte; `importFileBtcService` legge CSV/JSON (Sparrow, Electrum, Kraken, Binance, Coinbase, One Trading, o mapping proposto dall'AI). Le proposte si registrano solo con conferma esplicita dell'utente.
 

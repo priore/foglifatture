@@ -16,7 +16,7 @@ defineProps({
   </div>
   <p class="note-legal" style="margin-top:8px;margin-bottom:16px">
     Abilita o disabilita tutte le notifiche (promemoria timesheet, backup, ricevute SDI,
-    monitoraggio fonti normative){{ capacita.piattaforma === 'desktop' ? ' su macOS, Windows e Linux' : '' }}. Disabilitando nessuna notifica verrà mostrata.
+    monitoraggio fonti normative){{ capacita.piattaforma === 'desktop' ? ' su macOS e Windows' : '' }}. Disabilitando nessuna notifica verrà mostrata.
   </p>
   <component :is="registro.avvisoNotifiche" v-if="registro.avvisoNotifiche && notifiche.abilitate" />
   <div class="form-grid">

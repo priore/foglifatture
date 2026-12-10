@@ -13,11 +13,20 @@ export const PASSI_IMPOSTAZIONI = computed(() => [
   ...(capacita.loginGoogle ? ['Login'] : []),
   'AI',
   ...PASSI_ESTESI.filter((p) => p.visibile()).map((p) => p.nome),
+  // In coda, così gli indici dei passi precedenti (link `?passo=N` già in giro) non cambiano.
+  'Regole fiscali',
 ]);
+
+// `?passo=` è l'indice del passo oppure il suo nome (link nativi, dove l'elenco dei passi dipende dal dispositivo). Valore non valido: primo passo.
+export function indicePasso(q) {
+  if (typeof q !== 'string') return 0;
+  const n = /^\d+$/.test(q) ? Number(q) : PASSI_IMPOSTAZIONI.value.indexOf(q);
+  return Number.isInteger(n) && n >= 0 && n < PASSI_IMPOSTAZIONI.value.length ? n : 0;
+}
 
 // Gli step "Login" (Google) e "AI" gestiscono da sé il proprio salvataggio (scrivono su .env, non su config.json).
 // "Percorso dati" ha il Salva come gli altri: la scelta della cartella cloud si applica da lì (il passo espone `salva()`).
-export const PASSI_AUTOSALVANTI = ['Login', 'AI'];
+export const PASSI_AUTOSALVANTI = ['Login', 'AI', 'Regole fiscali'];
 
 // Sottotitolo mostrato sotto "Impostazioni", specifico per ogni passo del wizard.
 export const DESCRIZIONI_PASSI = {
@@ -26,8 +35,9 @@ export const DESCRIZIONI_PASSI = {
   'Percorso dati': 'Cartella dove sono salvati timesheet, fatture e configurazione',
   'Backup Automatico': 'Backup automatico cifrato dei dati',
   Promemoria: 'Avviso fine mese per ore non registrate',
-  Login: 'Credenziali OAuth per il login',
-  AI: 'API key Gemini e Groq per le funzioni assistite da AI',
+  Login: 'Accesso con Google',
+  AI: 'Assistente AI: scegli il servizio da usare',
+  'Regole fiscali': 'Aliquote, soglie e contributi dell\'anno, con aggiornamenti e fonti',
 };
 
 // Un passo extra: { nome, descrizione, componente, visibile: () => boolean, autosalvante }.

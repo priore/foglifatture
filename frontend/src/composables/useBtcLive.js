@@ -1,5 +1,5 @@
 // Prezzo BTC/EUR in tempo reale (CoinGecko) e BTC detenuti oggi (registro lotti): stato condiviso
-// tra vista Bitcoin e dashboard, così le due card non raddoppiano le chiamate. Si aggiorna ogni 60 s.
+// tra le card che lo usano, così non raddoppiano le chiamate. Si aggiorna ogni 60 s.
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { api } from '../services/api.js';
 

@@ -11,13 +11,20 @@ export function chiaveNumero(numero) {
   return SOLE_CIFRE.test(s) ? Number(s) : s.toUpperCase();
 }
 
+// Un sezionale «lettera + cifra» a sé stante («S1», «V2»), da ignorare se c'è un altro numero.
+const SEZIONALE = /(?<![\p{L}\d])[A-Za-z]\d(?![\p{L}\d])/gu;
+const gruppiSenzaAnnoEsteso = (s) => (s.match(/\d+/g) ?? []).filter((g) => !ANNO_PER_ESTESO.test(g));
+
 // Progressivo da cui continua la sequenza, o null se non c'è. Nelle forme composte si scartano
-// l'anno per esteso e, se restano più gruppi, le due cifre dell'anno del documento: vale il primo.
+// l'anno per esteso e, se restano più gruppi, le due cifre dell'anno del documento: vale il primo
+// fuori dal sezionale, altrimenti il primo in assoluto.
 export function progressivoNumero(numero, anno) {
   const s = String(numero ?? '').trim();
   if (SOLE_CIFRE.test(s)) return Number(s);
-  const gruppi = (s.match(/\d+/g) ?? []).filter((g) => !ANNO_PER_ESTESO.test(g));
   const annoBreve = String(Number(anno) % 100).padStart(2, '0');
+  const fuoriSezionale = gruppiSenzaAnnoEsteso(s.replace(SEZIONALE, ' ')).find((g) => g !== annoBreve);
+  if (fuoriSezionale !== undefined) return Number(fuoriSezionale);
+  const gruppi = gruppiSenzaAnnoEsteso(s);
   const senzaAnno = gruppi.length > 1 ? gruppi.filter((g) => g !== annoBreve) : gruppi;
   const scelto = senzaAnno[0] ?? gruppi[0];
   return scelto === undefined ? null : Number(scelto);

@@ -3,11 +3,12 @@ import { formattaEuro } from '../composables/useFormati.js';
 import SelectField from '../components/common/SelectField.vue';
 // Import di storico pregresso: timesheet da xls originale (stesso layout del template),
 // fatture da XML FatturaPA già emesse. Azione one-off, indipendente dalla configurazione.
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '../services/api.js';
 import { caricaQuota, daAccantonare } from '../composables/useAccantonamento.js';
 import { PASSI_IMPORTA_STORICO as PASSI } from '../wizardImportaStoricoPassi.js';
+import MonthSwitcher from '../components/common/MonthSwitcher.vue';
 import FileDrop from '../components/common/FileDrop.vue';
 import { capacita } from '../composables/useCapacita.js';
 import TabbarPassi from '../components/common/TabbarPassi.vue';
@@ -109,7 +110,9 @@ async function importaFattura() {
 const fileZip = ref(null);
 const vociZip = ref([]);
 const selezionatiZip = ref(new Set());
-const lavorandoZip = ref(false);
+const analizzandoZip = ref(false);
+const importandoZip = ref(false);
+const erroreAnteprimaZip = ref('');
 const esitoZip = ref('');
 const DESCRIZIONE_TIPO_ZIP = { fattura: 'Fattura', ricevuta: 'Ricevuta SDI', ignorato: 'Ignorato' };
 
@@ -117,18 +120,31 @@ async function analizzaZip(files) {
   fileZip.value = files[0] ?? null;
   vociZip.value = [];
   esitoZip.value = '';
+  erroreAnteprimaZip.value = '';
   if (!fileZip.value) return;
-  lavorandoZip.value = true;
-  try {
-    const { file } = await api.analizzaZip(fileZip.value);
-    vociZip.value = file;
-    selezionatiZip.value = new Set(file.filter(f => f.tipo !== 'ignorato').map(f => f.nome));
-  } catch (err) {
-    esitoZip.value = `Errore: ${err.message}`;
-  } finally {
-    lavorandoZip.value = false;
-  }
+  await caricaAnteprimaZip();
 }
+
+// Gli avvisi dipendono dal cliente scelto: cambiandolo l'anteprima si rifà, la selezione dei file resta.
+let richiestaAnteprima = 0;
+async function caricaAnteprimaZip() {
+  const richiesta = ++richiestaAnteprima;
+  const primaVolta = !vociZip.value.length;
+  analizzandoZip.value = true;
+  erroreAnteprimaZip.value = '';
+  try {
+    const { file } = await api.analizzaZip(fileZip.value, clienteIdFattura.value || undefined);
+    if (richiesta !== richiestaAnteprima) return;
+    vociZip.value = file;
+    if (primaVolta) selezionatiZip.value = new Set(file.filter(f => f.tipo !== 'ignorato').map(f => f.nome));
+  } catch (err) {
+    if (richiesta !== richiestaAnteprima) return;
+    vociZip.value = [];
+    erroreAnteprimaZip.value = `Errore: ${err.message}`;
+  }
+  analizzandoZip.value = false;
+}
+watch(clienteIdFattura, () => { if (fileZip.value) caricaAnteprimaZip(); });
 
 function alternaZip(nome) {
   const s = new Set(selezionatiZip.value);
@@ -137,7 +153,7 @@ function alternaZip(nome) {
 }
 
 async function importaZip() {
-  lavorandoZip.value = true;
+  importandoZip.value = true;
   esitoZip.value = '';
   try {
     const { risultati } = await api.importaZip(fileZip.value, [...selezionatiZip.value], clienteIdFattura.value || undefined);
@@ -145,7 +161,7 @@ async function importaZip() {
   } catch (err) {
     esitoZip.value = `Errore: ${err.message}`;
   } finally {
-    lavorandoZip.value = false;
+    importandoZip.value = false;
   }
 }
 
@@ -310,8 +326,7 @@ async function riavvia() {
       <div class="card-body" style="display:flex;flex-direction:column;gap:10px">
         <p class="note-legal">File xls con lo stesso layout del foglio originale (MRO Pianificazione Mensile).</p>
         <div class="form-grid">
-          <div class="field"><label>Anno</label><input type="number" v-model.number="annoTimesheet"></div>
-          <div class="field"><label>Mese</label><input type="number" min="1" max="12" v-model.number="meseTimesheet"></div>
+          <div class="field full"><label>Mese</label><MonthSwitcher v-model:anno="annoTimesheet" v-model:mese="meseTimesheet" /></div>
           <div class="field" v-if="clienti.length > 1">
             <label>Cliente</label>
             <SelectField titolo="Cliente" descrizione="Cliente a cui assegnare i timesheet importati" v-model="clienteIdTimesheet">
@@ -371,10 +386,11 @@ async function riavvia() {
           </div>
           <div class="field field-full full" v-if="clienti.length > 1">
             <label>Cliente (solo se richiesto)</label>
-            <SelectField titolo="Cliente delle fatture" descrizione="Cliente delle fatture importate, o riconoscimento automatico" v-model="clienteIdFattura">
+            <SelectField titolo="Cliente delle fatture" descrizione="Cliente delle fatture importate, o riconoscimento automatico" v-model="clienteIdFattura" :disabled="importandoZip">
               <option value="">Riconosci automaticamente</option>
               <option v-for="c in clienti" :key="c.id" :value="c.id">{{ c.denominazione || 'Cliente senza nome' }}</option>
             </SelectField>
+            <p v-if="importandoZip" class="note-legal">Il cliente si può cambiare al termine dell'import dello ZIP.</p>
           </div>
         </div>
         <button class="btn btn-primary" :disabled="(!fileFattura && !fileFatturaMulti.length) || importandoFattura" @click="importaFattura">
@@ -388,7 +404,7 @@ async function riavvia() {
       <div class="card-head"><h2>Importa archivio ZIP (fatture e ricevute SDI)</h2></div>
       <div class="card-body" style="display:flex;flex-direction:column;gap:10px">
         <p class="note-legal">Lo ZIP scaricato dal portale Fatture e Corrispettivi si carica così com'è: ogni file è riconosciuto dal contenuto. Vedi l'anteprima, poi importa solo i file scelti. Le ricevute vanno {{ capacita.cartellaLibera ? 'nella cartella archivio SDI' : 'nell\'archivio SDI dell\'app' }}; quelle già presenti non vengono toccate. Il cliente segue la scelta del riquadro sopra.</p>
-        <FileDrop accept=".zip" label="Trascina lo ZIP o clicca per sfogliare" label-touch="Tocca per scegliere lo ZIP" :disabled="lavorandoZip" @change="analizzaZip" />
+        <FileDrop accept=".zip" label="Trascina lo ZIP o clicca per sfogliare" label-touch="Tocca per scegliere lo ZIP" :disabled="analizzandoZip || importandoZip" @change="analizzaZip" />
         <table v-if="vociZip.length" class="data-table">
           <thead><tr><th></th><th>File</th><th>Tipo</th><th>Dettaglio</th></tr></thead>
           <tbody>
@@ -400,10 +416,10 @@ async function riavvia() {
             </tr>
           </tbody>
         </table>
-        <button v-if="vociZip.length" class="btn btn-primary" :disabled="!selezionatiZip.size || lavorandoZip" @click="importaZip">
-          {{ lavorandoZip ? 'Importo…' : `Importa ${selezionatiZip.size} file` }}
+        <button v-if="vociZip.length" class="btn btn-primary" :disabled="!selezionatiZip.size || analizzandoZip || importandoZip" @click="importaZip">
+          {{ importandoZip ? 'Importo…' : `Importa ${selezionatiZip.size} file` }}
         </button>
-        <pre v-if="esitoZip" class="badge-mono" style="white-space:pre-wrap">{{ esitoZip }}</pre>
+        <pre v-if="erroreAnteprimaZip || esitoZip" class="badge-mono" style="white-space:pre-wrap">{{ erroreAnteprimaZip || esitoZip }}</pre>
       </div>
     </div>
 

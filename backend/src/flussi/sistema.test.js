@@ -84,3 +84,54 @@ test('apri archivio esistente: cartella senza archivio rifiutata, con archivio v
   assert.equal(ok.stato, 200);
   assert.equal((await amb.api('GET', '/api/config')).corpo.fornitore.denominazione, 'Altro Studio');
 });
+
+test('riavvio: un altro sito non può chiederlo, la pagina dell\'app e gli strumenti locali sì', async (t) => {
+  const sis = await creaAmbiente({ route: ['sistema'] });
+  const uscite = t.mock.method(process, 'exit', () => {});
+  const chiama = async (intestazioni) => (await fetch(`${sis.base}/api/sistema/riavvia`, { method: 'POST', headers: intestazioni })).status;
+  const attesa = () => new Promise((ok) => setTimeout(ok, 350));
+  try {
+    for (const rifiutata of [
+      { 'Sec-Fetch-Site': 'cross-site' },
+      { 'Sec-Fetch-Site': 'same-site' },
+      { Origin: 'https://example.com' },
+      { Origin: 'null' },
+      { Origin: 'non-un-indirizzo' },
+      { Origin: 'http://127.0.0.1:1' },
+    ]) assert.equal(await chiama(rifiutata), 403, JSON.stringify(rifiutata));
+    await attesa();
+    assert.equal(uscite.mock.callCount(), 0, 'nessun riavvio dalle richieste rifiutate');
+    const ammesse = [{}, { Origin: sis.base }, { 'Sec-Fetch-Site': 'same-origin', Origin: 'http://localhost:5173' }];
+    for (const ammessa of ammesse) assert.equal(await chiama(ammessa), 200, JSON.stringify(ammessa));
+    await attesa();
+    assert.equal(uscite.mock.callCount(), ammesse.length);
+  } finally { await sis.chiudi(); }
+});
+
+test('ogni /api rifiuta le scritture da un altro sito, senza toccare i dati', async () => {
+  const sito = await creaAmbiente({ route: ['config', 'timesheet', 'invoice', 'reminder', 'cloud'] });
+  try {
+    await popolaModello(sito);
+    const config = () => readFile(path.join(sito.dati, FILE_ARCHIVIO), 'utf-8');
+    const prima = await config();
+    const ore = async () => (await sito.api('GET', `/api/timesheet/${ANNO}/1/${CLI.it}`)).testo;
+    const orePrima = await ore();
+    const chiama = async (metodo, percorso, intestazioni) => (await fetch(sito.base + percorso, {
+      method: metodo, headers: { 'Content-Type': 'application/json', ...intestazioni }, body: JSON.stringify({ abilitato: true }),
+    })).status;
+    for (const intestazioni of [{ 'Sec-Fetch-Site': 'cross-site' }, { Origin: 'https://example.com' }]) {
+      for (const [metodo, percorso] of [
+        ['PUT', '/api/config'], ['PUT', '/api/reminder/impostazioni'], ['PUT', `/api/timesheet/${ANNO}/1/${CLI.it}`],
+        ['DELETE', `/api/invoice/${ANNO}/1/${CLI.it}`], ['DELETE', '/api/cloud'], ['POST', '/API/reminder/impostazioni'],
+      ]) assert.equal(await chiama(metodo, percorso, intestazioni), 403, `${metodo} ${percorso}`);
+    }
+    assert.equal(await config(), prima);
+    assert.equal(await ore(), orePrima);
+    assert.equal((await sito.api('GET', `/api/invoice/${ANNO}/1/${CLI.it}`)).stato, 200);
+    assert.equal(await chiama('PUT', '/api/reminder/impostazioni', { Origin: sito.base }), 200);
+    assert.notEqual(await config(), prima);
+  } finally {
+    await sito.api('PUT', '/api/reminder/impostazioni', { abilitato: false }); // ferma il timer, o il processo non esce
+    await sito.chiudi();
+  }
+});

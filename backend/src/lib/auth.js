@@ -44,3 +44,13 @@ export async function richiedeAutenticazione(req, res, next) {
   if (req.isAuthenticated?.()) return next();
   return res.status(401).json({ errore: 'Non autenticato' });
 }
+
+// Una pagina web aperta nel browser non deve poter comandare il server locale (CSRF), nemmeno senza login.
+// `Sec-Fetch-Site` lo scrive il browser e resta vero dietro il proxy di sviluppo; chi non è un browser non manda nulla.
+export function richiedeStessaOrigine(req, res, next) {
+  if (['GET', 'HEAD'].includes(req.method)) return next();
+  const sito = req.headers['sec-fetch-site'];
+  const { origin, host } = req.headers;
+  const ammessa = sito ? ['same-origin', 'none'].includes(sito) : origin === undefined || (URL.canParse(origin) && new URL(origin).host === host);
+  return ammessa ? next() : res.status(403).json({ errore: 'Richiesta non ammessa da un altro sito' });
+}

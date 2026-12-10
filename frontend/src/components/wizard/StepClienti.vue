@@ -103,7 +103,7 @@ function riattivaCliente(cliente) {
 
     <div v-for="cliente in clientiFiltrati" :key="cliente.id" class="card" style="margin-bottom:12px">
       <div
-        class="card-head" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center"
+        class="card-head testa-cliente" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center"
         role="button" tabindex="0" :aria-expanded="aperti.has(cliente.id)"
         @click="toggleAperto(cliente.id)"
         @keydown.enter="toggleAperto(cliente.id)"
@@ -229,7 +229,9 @@ function riattivaCliente(cliente) {
 </template>
 
 <style scoped>
-.azioni-cliente { display: flex; gap: 8px; }
+/* Spazio stretto: i pulsanti vanno sotto il nome, che non si spezza parola per parola. */
+.testa-cliente { flex-wrap: wrap; gap: var(--gap-sm); }
+.azioni-cliente { display: flex; gap: 8px; margin-left: auto; }
 .titolo-cliente { margin: 0; }
 .clienti-iniziali { margin: 0 0 16px; }
 .clienti-cerca-input {

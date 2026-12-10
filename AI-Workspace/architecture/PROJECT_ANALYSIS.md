@@ -68,7 +68,7 @@ Confidence: 🟢 confermato da codice · 🟡 inferito · 🔴 ipotesi
 
 ## Test
 
-🟢 Runner built-in `node:test`, asserzioni `node:assert/strict`. 40 file `*.test.js` (servizi e lib). `pecService.e2e.js` è un test su casella reale, escluso dall'esecuzione di default.
+🟢 Runner built-in `node:test`, asserzioni `node:assert/strict`. 85 file `*.test.js` nel backend (di cui 17 flussi utente in `src/flussi/`). Nel frontend 9 file di test unitari e 21 di simulazione nel browser (`e2e/`). `pecService.e2e.js` è un test su casella reale, escluso dall'esecuzione di default.
 
 🟢 CI (`.github/workflows/ci.yml`): `backend-test` (Node 26, installa libsecret per keytar) e `frontend-build` (Node 20).
 

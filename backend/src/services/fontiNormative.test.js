@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { normalizzaPerCitazione, verificaCitazione, registro } from './fontiNormativeService.js';
+import { campiCitantiFonte } from './monitoraggioFontiService.js';
 
 const REGOLE_FILE = path.join(import.meta.dirname, '..', 'data', 'regole', '2026.json');
 const FONTI_DIR = path.join(import.meta.dirname, '..', 'data', 'fonti');
@@ -60,6 +61,13 @@ describe('Registro fonti normative', async () => {
     }
     assert.deepEqual(errori, [], `Citazioni non trovate nel testo archiviato:\n  ${errori.join('\n  ')}`);
   });
+});
+
+test('Aliquota e franchigia cripto: controllate dal monitoraggio e verificate sul testo archiviato', async () => {
+  const regole = JSON.parse(await readFile(REGOLE_FILE, 'utf-8'));
+  const campi = campiCitantiFonte(regole, 'l207-2024');
+  assert.deepEqual(campi.map((c) => [c.campo, c.valore]).sort(), [['cripto.aliquotaPlusvalenze', 33], ['cripto.franchigia', 0]]);
+  for (const c of campi) assert.equal((await verificaCitazione('l207-2024', c.citazione)).trovata, true, c.campo);
 });
 
 describe('normalizzaPerCitazione', () => {

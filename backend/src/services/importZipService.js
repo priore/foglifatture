@@ -1,7 +1,7 @@
 // Import di archivi ZIP del Cassetto Fiscale (fatture + ricevute SDI mescolate): ogni file
 // viene riconosciuto dall'elemento radice dell'XML, non dal nome.
 import { leggiZip } from '../lib/zipReader.js';
-import { importaFatturaDaXml, eFatturaRicevuta } from './xmlInvoiceImporter.js';
+import { importaFatturaDaXml, stessoNumero, eFatturaRicevuta } from './xmlInvoiceImporter.js';
 import { chiaveNumero } from '../lib/numeroFattura.js';
 
 // Elemento radice delle ricevute SDI ⇒ codice tipo usato da sdiRicevuteService.
@@ -42,13 +42,18 @@ export function classificaFile(nome, contenuto, pivaOperatore) {
 }
 
 // Aggiunge `avviso` alle fatture il cui numero è già in archivio o ripetuto nello stesso ZIP:
-// l'import le accetta, ma poi ogni emissione risponderebbe 409 «numeri duplicati».
-export function segnalaNumeriDuplicati(voci, numeriArchivio) {
+// l'import le accetta, ma poi ogni emissione risponderebbe 409 «numeri duplicati». Non conta la fattura
+// che il reimport aggiorna (stesso anno, mese, cliente e numero, come in `unisciConEsistente`): `clienteDi` dice dove finirebbe la voce.
+export function segnalaNumeriDuplicati(voci, documentiArchivio, clienteDi = () => null) {
   const visti = new Set();
   return voci.map((v) => {
     const n = chiaveNumero(v.anteprima?.numero);
     if (v.tipo !== 'fattura' || n === '') return v;
-    const avviso = numeriArchivio.has(n) ? `numero ${n} già presente in archivio` : visti.has(n) ? `numero ${n} ripetuto nello ZIP` : undefined;
+    const clienteId = clienteDi(v);
+    const [anno, mese] = String(v.anteprima.data ?? '').split('-').map(Number);
+    const inArchivio = documentiArchivio.some((d) => d.chiave === n
+      && !(!d.nota && clienteId && d.clienteId === clienteId && d.anno === anno && d.mese === mese && stessoNumero(d.numero, v.anteprima.numero)));
+    const avviso = inArchivio ? `numero ${n} già presente in archivio` : visti.has(n) ? `numero ${n} ripetuto nello ZIP` : undefined;
     visti.add(n);
     return avviso ? { ...v, avviso } : v;
   });

@@ -214,14 +214,14 @@
     "ente": "Parlamento italiano",
     "titolo": "L. 207/2024 art. 1 (Legge di Bilancio 2025) — aliquota e franchigia plusvalenze cripto",
     "tipo": "legge",
-    "url": "https://www.normattiva.it/",
-    "urlDownload": null,
+    "url": "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:legge:2024-12-30;207!vig=2026-01-01~art1",
+    "urlDownload": "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:legge:2024-12-30;207!vig=2026-01-01~art1",
     "formato": "html",
-    "selettoreContenuto": null,
-    "file": null,
-    "sha256Originale": null,
-    "consultatoIl": null,
-    "note": "Testo non ancora archiviato — da scaricare (cripto-attività, FP-012/013)"
+    "selettoreContenuto": "body",
+    "file": "testi/l207-2024.txt",
+    "sha256Originale": "d834466da0f21698477606cd3d3f6c408b56fa4c4bbc923a1dfd94f3f0c8f950",
+    "consultatoIl": "2026-12-08",
+    "note": "Estratto art. 1 commi 24, 25 (cripto-attività)"
   },
   {
     "id": "circ-30e-2023",

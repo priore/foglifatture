@@ -25,8 +25,7 @@ const prezzi = async () => (await ui.amb.api('GET', '/api/forfettario/btc/rw?ann
 
 test('Quadro RW: il prezzo mancante al 31/12 si recupera da solo e mostra la fonte', async () => {
   const { page } = ui;
-  await ui.vai('/dashboard');
-  await page.locator('.tab-toggle').getByRole('button', { name: 'Bitcoin' }).click();
+  await ui.vai('/bitcoin');
   await page.getByText('Binance, chiusura UTC 31/12/2025').waitFor();
   const p = (await prezzi()).inizio;
   assert.equal(p.valore, 74354.81);
@@ -60,5 +59,30 @@ test('Quadro RW: cambio exchange riallinea il prezzo automatico; exchange senza 
   assert.equal(r.stato, 400);
   assert.match(r.corpo.errore, /non disponibile per/);
   assert.equal((await prezzi()).inizio.valore, 74500.1);
+  ui.verificaNessunErrore();
+});
+
+test('Quadro RW: prezzo non salvato → il blocco resta e si riprova; esadecimale ed esponente rifiutati', async (t) => {
+  const { page } = ui;
+  await ui.vai('/bitcoin');
+  const campoPrezzo = page.locator('#prezzo-inizio');
+  const salva = pulsante(page, 'Salva').first();
+  await campoPrezzo.waitFor();
+  for (const testo of ['0x10', '1e5', '-5', 'Infinity']) {
+    await campoPrezzo.fill(testo);
+    assert.equal(await salva.isDisabled(), true, testo);
+  }
+  const url = '**/api/forfettario/btc/rw/valore-mercato';
+  await page.route(url, (route) => route.fulfill({ status: 400, json: { errore: 'guasto di prova' } }));
+  t.after(() => page.unroute(url));
+  await campoPrezzo.fill('71000');
+  await salva.click();
+  await page.getByRole('alert').filter({ hasText: 'Prezzo non salvato: guasto di prova' }).waitFor();
+  assert.equal(await campoPrezzo.inputValue(), '71000');
+  await page.unroute(url);
+  await salva.click();
+  await page.getByText('Inserito a mano').waitFor();
+  assert.equal((await prezzi()).inizio.valore, 71000);
+  assert.equal(await page.getByText('Prezzo non salvato').count(), 0);
   ui.verificaNessunErrore();
 });

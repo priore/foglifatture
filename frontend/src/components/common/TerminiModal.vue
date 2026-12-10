@@ -29,7 +29,7 @@ async function accetta() {
 
 <template>
   <div v-if="termini && !termini.accettati && sceltaPendente === false && route.path !== '/privacy'" class="modal-overlay">
-    <div class="modal-box termini-box">
+    <div class="modal-box termini-box" role="dialog" aria-modal="true" aria-label="Termini d'uso">
       <h2>Termini d'uso</h2>
       <div class="termini-testo">
         <p v-for="(p, i) in termini.testo.split('\n\n')" :key="i">{{ p }}</p>

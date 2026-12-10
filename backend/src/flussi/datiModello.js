@@ -139,6 +139,33 @@ export async function popolaModello(amb) {
   return { fatture, cliente: CLI };
 }
 
+// Casi di «Da fare», da aggiungere al modello con `popolaModello`. Le date sono relative ad `adesso`.
+// Mese con ore senza fattura (rivalsa, febbraio) e fattura generata mai inviata (IT, marzo) ci sono già; qui si aggiungono
+// la fattura scartata con l'esito registrato, quella senza ricevuta oltre 48 ore e un F24 che scade fra 15 giorni.
+// Il backup fallito non ha un file (l'esito vive in memoria): lo provoca il test.
+export async function popolaDaFare(amb, adesso = new Date()) {
+  const { readJson, writeJson } = await import('../lib/jsonStore.js');
+  const inviata = async (anno, mese, clienteId, invio) => {
+    const chiave = `invoices/${anno}-${String(mese).padStart(2, '0')}-${clienteId}.json`;
+    await writeJson(chiave, { ...(await readJson(chiave)), invii: [{ esito: 'inviata', errore: null, ...invio }] });
+  };
+  const oreFa = (n) => new Date(adesso.getTime() - n * 3_600_000).toISOString();
+  await inviata(ANNO, 1, CLI.ue, { progressivoInvio: 'CCCCC', dataInvio: oreFa(100), esitoSdi: { stato: 'scartata', tipo: 'NS', data: oreFa(90) } });
+  await inviata(ANNO, 1, CLI.extraUe, { progressivoInvio: 'DDDDD', dataInvio: oreFa(72) });
+  // Data nel fuso di Roma, come il calcolo di «Da fare».
+  const scadenza = new Date(`${adesso.toLocaleDateString('en-CA', { timeZone: 'Europe/Rome' })}T00:00:00Z`);
+  scadenza.setUTCDate(scadenza.getUTCDate() + 15);
+  const f24 = { id: 'f24-da-fare', tipo: 'Acconto di prova', dataPagamento: scadenza.toISOString().slice(0, 10), stato: 'da_pagare', annullabileEntro: null, pagatoIl: null, righe: [{ sezione: 'erario', codice: '1790', annoRiferimento: ANNO, importo: 100, descrizione: 'Acconto' }] };
+  await writeJson('f24.json', [...(await readJson('f24.json', [])), f24]);
+  return {
+    daFatturare: { anno: ANNO, mese: 2, clienteId: CLI.rivalsa },
+    daInviare: { anno: ANNO, mese: 3, clienteId: CLI.it },
+    scartata: { anno: ANNO, mese: 1, clienteId: CLI.ue },
+    senzaRicevuta: { anno: ANNO, mese: 1, clienteId: CLI.extraUe },
+    f24,
+  };
+}
+
 // Movimenti BTC con le situazioni tipiche da correggere (tutti fittizi), da aggiungere al modello con `popolaModello`:
 // un import da file del 2024 con etichette diverse (buy, received, sell), un deposito importato come acquisto con
 // l'uscita dall'exchange (coppia di spostamento), un'uscita importata come trasferimento, un doppione con lo stesso TXID,

@@ -1,4 +1,5 @@
 <script setup>
+import AiutoTermine from '../common/AiutoTermine.vue';
 import SelectField from '../common/SelectField.vue';
 import ListaPopup from '../common/ListaPopup.vue';
 import { avvisa } from '../../composables/useConferma.js';
@@ -127,16 +128,15 @@ function selezionaCodice(codice) {
 </script>
 
 <template>
-  <div class="tab-toggle wizard-sub">
-    <button v-for="t in TABS" :key="t" type="button" :class="tabAttivo === t ? 'btn btn-primary' : 'btn btn-ghost'" @click="tabAttivo = t">{{ t }}</button>
+  <div class="tab-toggle wizard-sub" role="tablist">
+    <button v-for="t in TABS" :key="t" type="button" role="tab" :aria-selected="tabAttivo === t" :class="tabAttivo === t ? 'btn btn-primary' : 'btn btn-ghost'" @click="tabAttivo = t">{{ t }}</button>
   </div>
   <TabbarPassi class="solo-compatto tabbar-compatta" :passi="TABS" :model-value="TABS.indexOf(tabAttivo)" @update:model-value="tabAttivo = TABS[$event]" />
   <div class="tab-pannello" v-show="tabAttivo === 'Anagrafica'">
     <div class="card" style="margin-bottom:0">
-      <div class="card-head ripete-passo"><h2>Fornitore</h2></div>
       <div class="card-body">
         <div class="form-grid">
-          <div class="field full"><LogoUpload v-model="modelValue.logoDataUrl" etichetta="Logo per la Fattura Pro-Forma (PDF)" /></div>
+          <div class="field full"><LogoUpload v-model="modelValue.logoDataUrl" etichetta="Logo per le fatture (PDF)" /></div>
           <div class="field"><label>Denominazione / Nome e cognome</label><input v-model="modelValue.denominazione"></div>
           <div class="field">
             <label>Partita IVA</label>
@@ -148,7 +148,7 @@ function selezionaCodice(codice) {
             <input v-model="modelValue.codiceFiscale" :class="{ 'campo-non-valido': !codiceFiscaleOk }" placeholder="16 caratteri, o P.IVA se società">
             <small v-if="!codiceFiscaleOk" class="nota-errore">16 caratteri (persona fisica) oppure uguale alla Partita IVA (società).</small>
           </div>
-          <div class="field"><label>Regime Fiscale</label><input v-model="modelValue.regimeFiscale" disabled title="Forfettario: RF19"></div>
+          <div class="field"><label>Regime fiscale<AiutoTermine termine="regimeForfettario" /></label><input v-model="modelValue.regimeFiscale" disabled title="Forfettario: RF19"></div>
           <div class="field"><label>Indirizzo</label><input v-model="modelValue.indirizzo"></div>
           <div class="field"><label>Numero civico</label><input v-model="modelValue.numeroCivico"></div>
           <div class="field"><label>CAP</label><input v-model="modelValue.cap"></div>
@@ -180,7 +180,7 @@ function selezionaCodice(codice) {
           <div class="field"><label>Data inizio attività</label><DateField v-model="forfettario.dataInizioAttivita" titolo="Data inizio attività" descrizione="Data di apertura della partita IVA" /></div>
           <div class="field field-full" style="position:relative">
             <label style="display:flex;align-items:center;gap:8px">
-              Codice ATECO
+              Attività (codice ATECO)
               <button
                 type="button"
                 class="btn-icon"
@@ -189,6 +189,7 @@ function selezionaCodice(codice) {
                 :disabled="aggiornando"
                 @click="aggiornaElencoAteco"
               >{{ aggiornando ? '…' : '⟳' }}</button>
+              <AiutoTermine termine="ateco" />
               <span v-if="messaggioAggiorna" class="badge-mono" style="font-weight:normal">{{ messaggioAggiorna }}</span>
             </label>
             <SelectField

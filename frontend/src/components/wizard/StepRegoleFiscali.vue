@@ -103,6 +103,15 @@ function etichettaCampo(campo) {
     'causaliInps.rateazioneOrdinaria': 'Causale rateazione ordinaria',
     'causaliInps.rateazioneRidotta': 'Causale rateazione ridotta',
     'causaliInps.interessi': 'Causale interessi',
+    'cripto.aliquotaPlusvalenze': 'Aliquota plusvalenze (%)',
+    'cripto.franchigia': 'Franchigia plusvalenze (€)',
+    'cripto.aliquotaIvca': 'Imposta sul valore cripto (%)',
+    'cripto.riportoMinusvalenze': 'Riporto minusvalenze (anni)',
+    'cripto.metodoCosto': 'Metodo di costo',
+    'cripto.codiciTributo.plusvalenzeRegDichiarativo': 'Codice plusvalenze',
+    'cripto.codiciTributo.ivcaSaldo': 'Codice imposta sul valore, saldo',
+    'cripto.codiciTributo.ivcaAccontoI': 'Codice imposta sul valore, I acconto',
+    'cripto.codiciTributo.ivcaAccontoII': 'Codice imposta sul valore, II acconto',
     'compensazione.sogliaOrizzontale': 'Compensazione — soglia visto (€)',
     'compensazione.limiteAnnuoOrizzontale': 'Compensazione — limite annuo (€)',
     'compensazione.sogliaDebitiRuoloBloccante': 'Compensazione — soglia debiti ruolo (€)',
@@ -129,6 +138,7 @@ const SEZIONI = [
   { chiave: 'rate', titolo: 'Rateazione' },
   { chiave: 'codiciTributo', titolo: 'Codici tributo' },
   { chiave: 'causaliInps', titolo: 'Causali INPS' },
+  { chiave: 'cripto', titolo: 'Cripto-attività' },
 ];
 
 function valoriSezione(sezione) {
@@ -318,7 +328,7 @@ async function apriEstratto(fonte) {
 
         <!-- Griglia card sezioni -->
         <div class="sezioni-griglia">
-          <div v-for="sez in SEZIONI" :key="sez.chiave" class="card-sezione">
+          <div v-for="sez in SEZIONI.filter((s) => s.chiave !== 'cripto' || regole.cripto)" :key="sez.chiave" class="card-sezione">
             <div class="sezione-header">{{ sez.titolo }}</div>
             <div class="valori-lista">
               <div v-for="v in valoriSezione(sez.chiave)" :key="v.campo" class="valore-item">

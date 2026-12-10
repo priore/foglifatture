@@ -5,7 +5,7 @@ import express from 'express';
 import session from 'express-session';
 import passport from 'passport';
 import path from 'node:path';
-import { configuraPassport, isAuthConfigurato, richiedeAutenticazione } from './lib/auth.js';
+import { configuraPassport, isAuthConfigurato, richiedeAutenticazione, richiedeStessaOrigine } from './lib/auth.js';
 import { logger } from './lib/logger.js';
 import { rispostaErroreClient, corpoPredefinito } from './lib/erroriHttp.js';
 import { authRoutes } from './routes/authRoutes.js';
@@ -51,6 +51,8 @@ app.use('/api', (req, res, next) => {
   logger.info(`${req.method} ${req.originalUrl}`);
   next();
 });
+// Prima di ogni route /api e della lettura di eventuali upload.
+app.use('/api', richiedeStessaOrigine);
 
 app.use(session({
   secret: process.env.SESSION_SECRET || 'segreto-di-sviluppo',

@@ -35,7 +35,7 @@ test('ogni vista si apre senza errori e mostra il proprio titolo', async () => {
 test('navigazione dalla barra laterale, indietro/avanti e ricarica mantengono lo stato coerente', async () => {
   const { page } = ui;
   await ui.vai('/dashboard');
-  for (const voce of ['Timesheet mensile', 'Fattura Pro-Forma', 'Clienti', 'Versamenti F24', 'Bitcoin', 'Dashboard forfettario']) {
+  for (const voce of ['Timesheet mensile', 'Fatture', 'Clienti', 'F24', 'Bitcoin', 'Dashboard forfettario']) {
     await page.locator('nav, aside').getByText(voce, { exact: true }).first().click();
     await page.waitForTimeout(200);
   }
@@ -91,5 +91,21 @@ test('menu compresso: al passaggio del mouse si espande sopra il contenuto senza
   await page.locator('.menu-toggle').click(); // ripristino: espanso a mano
   await page.waitForTimeout(400); // transizione di larghezza
   assert.equal((await misure()).menu, 272);
+  ui.verificaNessunErrore();
+});
+
+test('menu e timesheet: sottotitolo senza testo fisso, «Altro» con export VMS, selettore mese in Importa storico', async () => {
+  const { page } = ui;
+  await ui.vai('/timesheet');
+  const sottotitolo = await page.locator('.brand small').textContent();
+  assert.match(sottotitolo, /Regime forfettario/);
+  assert.doesNotMatch(sottotitolo, /Consulenza IT/);
+  await page.getByRole('button', { name: 'Altro', exact: true }).click();
+  const dialogo = page.getByRole('dialog', { name: 'Altro' });
+  await dialogo.waitFor({ state: 'visible' });
+  await page.keyboard.press('Escape');
+  await dialogo.waitFor({ state: 'hidden' });
+  await ui.vai('/importa-storico');
+  await page.getByRole('button', { name: 'Mese precedente' }).waitFor({ state: 'visible' });
   ui.verificaNessunErrore();
 });

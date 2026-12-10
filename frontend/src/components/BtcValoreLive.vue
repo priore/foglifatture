@@ -1,6 +1,6 @@
 <script setup>
 // Valore BTC in tempo reale: prezzo di 1 BTC e valore dei BTC detenuti. `tipo` sceglie quale
-// mostrare (card separate in dashboard), `tipo="entrambi"` li affianca (vista Bitcoin).
+// mostrare, `tipo="entrambi"` li affianca.
 import { useBtcLive } from '../composables/useBtcLive.js';
 
 defineProps({ tipo: { type: String, default: 'entrambi' } });
@@ -21,18 +21,12 @@ const euro = (v) => new Intl.NumberFormat('it-IT', { style: 'currency', currency
       >{{ prezzo.variazione24h >= 0 ? '+' : '' }}{{ prezzo.variazione24h.toFixed(2) }}% 24h</span>
     </div>
     <div v-if="tipo !== 'prezzo'" class="mini-stat">
-      <span class="mini-stat-label">Valore BTC detenuti</span>
+      <span class="mini-stat-label">Controvalore in euro</span>
       <span class="mini-stat-value">{{ valoreDetenuti != null ? euro(valoreDetenuti) : '—' }}</span>
       <span class="mini-stat-sub">{{ satoshi != null ? (satoshi / 1e8).toFixed(8) + ' BTC detenuti' : '' }}</span>
     </div>
   </div>
 </template>
-
-<style>
-.badge-variazione { font-size: .72rem; font-weight: 700; border-radius: var(--radius-pill); padding: 3px 10px; }
-.badge-variazione.positiva { color: var(--ok); background: var(--ok-bg); }
-.badge-variazione.negativa { color: var(--warn); background: var(--warn-bg); }
-</style>
 
 <style scoped>
 .mini-stat-row { display: flex; gap: 12px; flex-wrap: wrap; }

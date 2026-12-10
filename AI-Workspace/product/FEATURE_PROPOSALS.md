@@ -48,7 +48,7 @@ Stati: 💡 proposta · 🔍 in analisi (piano interno di dettaglio) · 🚧 in 
 
 **Stato:** 💡 proposta · **Impatto:** Medio · **Sforzo:** M
 
-🟢 Le rotte `POST /f24` e `DELETE /f24/:id` esistono ma il frontend non le usa: nel tab F24 della dashboard non c'è modo di creare o eliminare un F24, solo di registrare versamenti e crediti.
+🟢 Le rotte `POST /f24` e `DELETE /f24/:id` esistono ma il frontend non le usa: nella pagina F24 non c'è modo di creare o eliminare un F24, solo di registrare versamenti e crediti.
 - decisione di prodotto: è una scelta voluta (F24 solo stimati) o una mancanza
 
 **Riferimenti:** `frontend/src/views/DashboardView.vue`, `frontend/src/views/VersamentiF24View.vue`, `backend/src/routes/forfettarioRoutes.js`

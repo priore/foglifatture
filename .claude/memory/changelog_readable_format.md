@@ -60,3 +60,26 @@ Una voce semplice a una sola frase resta su una riga, non serve spezzarla artifi
 ```
 
 **Niente riferimenti a documenti interni non pubblici:** il CHANGELOG è pubblico (GitHub-facing). Non citare `FP-XXX`, nomi di file di piano interni, o qualsiasi altro identificatore interno che non ha significato per un lettore esterno. Descrivere la funzione con parole, non con il ticket.
+
+## CHANGELOG.md: one structure for every entry (overrides the simple one-line exception above)
+
+Every version section, released ones included, uses the same shape:
+
+```
+### Added | Changed | Fixed
+
+- **Short title**
+  - One aspect per line
+  - Capital first letter, no trailing period
+```
+
+- A top-level bullet is only the bold title: no text, colon or dash after it.
+- No loose one-line entry: group it under a related title (`**Fatture**`, `**Dashboard**`) or `**Altre modifiche**` / `**Altre correzioni**`.
+- Before adding an entry, extend the existing title of that subsection instead of creating a second one; check for duplicates.
+- Platforms named in entries are only those with a build: macOS and Windows (never Linux).
+
+
+## CHANGELOG.md: register and clarity
+
+- Impersonal, neutral register: never address the reader («tu», «i tuoi dati», imperatives). Instructions use the infinitive («Aprire», «Riavviare»).
+- Plain words: no code names, paths, parameters or jargon unless the reader must type them.

@@ -22,6 +22,7 @@ let cssCorrente = '';
 async function render() {
   if (!iframeRef.value) return;
   const template = await api.getTemplate(props.templateId);
+  if (!iframeRef.value) return; // la vista è stata chiusa mentre il template si caricava
   const html = compilaTemplate(template.layoutHtml, props.dati);
   cssCorrente = template.layoutCss;
   montaInIframe(iframeRef.value, html, template.layoutCss);

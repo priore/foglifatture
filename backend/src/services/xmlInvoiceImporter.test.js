@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { importaFatturaDaXml, unisciConEsistente } from './xmlInvoiceImporter.js';
+import { importaFatturaDaXml, unisciConEsistente, ripristinaZeriCliente } from './xmlInvoiceImporter.js';
 
 const riga = (descrizione, quantita, prezzo, totale) => `<DettaglioLinee><Descrizione>${descrizione}</Descrizione><Quantita>${quantita}</Quantita><PrezzoUnitario>${prezzo}</PrezzoUnitario><PrezzoTotale>${totale}</PrezzoTotale></DettaglioLinee>`;
 const xml = (righe) => `<FatturaElettronica><FatturaElettronicaHeader><DatiTrasmissione><ProgressivoInvio>A1</ProgressivoInvio></DatiTrasmissione></FatturaElettronicaHeader><FatturaElettronicaBody><DatiGenerali><DatiGeneraliDocumento><Data>2026-01-10</Data><Numero>1</Numero><ImportoTotaleDocumento>150.00</ImportoTotaleDocumento></DatiGeneraliDocumento></DatiGenerali><DatiBeniServizi>${righe}</DatiBeniServizi></FatturaElettronicaBody></FatturaElettronica>`;
@@ -67,6 +67,24 @@ test('reimport: un numero salvato senza zeri da un import precedente è lo stess
   assert.equal(unisciConEsistente({ numero: '12' }, letta).numero, '0012');
   assert.throws(() => unisciConEsistente({ numero: '00012' }, letta), /esiste già/);
   assert.throws(() => unisciConEsistente({ numero: '120' }, letta), /esiste già/);
+});
+
+test('reimport: il progressivo di invio salvato senza zeri torna quello del file, gli altri invii restano', () => {
+  const letta = importaFatturaDaXml(xml(riga('Consulenza', '1.00', '150.00', '150.00')).replace('>A1<', '>00007<'));
+  const invii = [{ progressivoInvio: '7', esito: 'inviata' }, { progressivoInvio: 'AB12C', esito: 'scartata' }, { progressivoInvio: '70' }];
+  const u = unisciConEsistente({ numero: '1', invii }, letta);
+  assert.deepEqual(u.invii.map((i) => i.progressivoInvio), ['00007', 'AB12C', '70']);
+  assert.equal(u.invii[0].esito, 'inviata');
+});
+
+test('ripristinaZeriCliente: solo zeri persi di CAP e partita IVA, mai su un altro cliente', () => {
+  const anagrafica = { partitaIva: '00123456789', cap: '00100' };
+  const cliente = { id: 'a', partitaIva: '123456789', cap: '100', comune: 'Roma' };
+  assert.deepEqual(ripristinaZeriCliente(cliente, anagrafica), { ...cliente, partitaIva: '00123456789', cap: '00100' });
+  for (const invariato of [{ partitaIva: '00123456789', cap: '00100' }, { partitaIva: '00123456789', cap: '20100' }, { partitaIva: '00123456789', cap: '' }, { partitaIva: '99999999999', cap: '100' }]) {
+    assert.equal(ripristinaZeriCliente(invariato, anagrafica), invariato);
+  }
+  assert.equal(ripristinaZeriCliente(cliente, null), cliente);
 });
 
 test('nota di credito (TD04, TD08): non importabile come fattura', () => {

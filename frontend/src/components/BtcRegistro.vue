@@ -1,12 +1,13 @@
 <script setup>
 import { chiediConferma, chiediScelta } from '../composables/useConferma.js';
+import AiutoTermine from './common/AiutoTermine.vue';
 import SelectField from './common/SelectField.vue';
 import DateField from './common/DateField.vue';
 import ModuloPopup from './common/ModuloPopup.vue';
 import ListaPopup from './common/ListaPopup.vue';
 import DettaglioMovimentoBtc from './DettaglioMovimentoBtc.vue';
 // Registro BTC (FP-012): movimenti in ingresso (rate fattura + manuali)
-// e uscite, saldo residuo LIFO, form di registrazione con anteprima plusvalenza. Vive nella tab Bitcoin.
+// e uscite, saldo residuo LIFO, form di registrazione con anteprima plusvalenza. Vive nella pagina Bitcoin.
 import { ref, computed, watch, onMounted } from 'vue';
 import { api } from '../services/api.js';
 import { registro } from '../registroEstensioni.js';
@@ -187,7 +188,7 @@ async function elimina(r) {
       <button v-if="registro.btcRegistroAzioni" type="button" class="btn btn-blue" @click="azioniEstese?.apri()">{{ azioniEstese?.etichettaAvviso }}</button>
     </p>
 
-    <div class="azioni">
+    <div class="azioni gruppo-pulsanti">
       <button type="button" :class="formAperto === 'uscita' ? 'btn btn-primary' : 'btn btn-ok'" @click="apri('uscita')">Registra uscita</button>
       <button type="button" :class="formAperto === 'ingresso' ? 'btn btn-primary' : 'btn btn-ok'" @click="apri('ingresso')">Aggiungi ingresso manuale</button>
       <button type="button" :class="formAperto === 'giacenza' ? 'btn btn-primary' : 'btn btn-ok'" title="Quantità posseduta senza storico dei movimenti" @click="apri('giacenza')">Dichiara giacenza</button>
@@ -239,7 +240,7 @@ async function elimina(r) {
           <ListaPopup v-if="sceltaWalletAperta" :voci="vociWallet" :model-value="form.custodia" :titolo="'Seleziona wallet'" :descrizione="formAperto === 'giacenza' ? 'Wallet a cui appartiene la giacenza, tra quelli impostati in Impostazioni › Fornitore' : 'Wallet o exchange del movimento, tra quelli impostati in Impostazioni › Fornitore'" @conferma="(v) => { form.custodia = v; sceltaWalletAperta = false; }" @chiudi="sceltaWalletAperta = false" />
         </div>
         <div class="field full" v-if="formAperto !== 'giacenza'">
-          <label for="reg-txid">TXID (opzionale)</label>
+          <label for="reg-txid">Codice transazione (opzionale)<AiutoTermine termine="txid" /></label>
           <input id="reg-txid" v-model="form.txid" type="text" maxlength="64" pattern="[0-9a-fA-F]{64}" title="64 caratteri esadecimali">
         </div>
         <div class="field full">
@@ -252,7 +253,7 @@ async function elimina(r) {
         <p v-if="anteprima.errore" class="avviso-riga avviso-warn">{{ anteprima.errore }}</p>
         <template v-else-if="anteprima.cessione">
           <div class="mini-stat-row">
-            <div class="mini-stat"><span class="mini-stat-label">Costo LIFO</span><span class="mini-stat-value">{{ eur(anteprima.cessione.costoEur) }}</span></div>
+            <div class="mini-stat"><span class="mini-stat-label">Costo dei bitcoin venduti<AiutoTermine termine="lifo" /></span><span class="mini-stat-value">{{ eur(anteprima.cessione.costoEur) }}</span></div>
             <div class="mini-stat">
               <span class="mini-stat-label">{{ anteprima.cessione.plusvalenza >= 0 ? 'Plusvalenza' : 'Minusvalenza' }}</span>
               <span class="mini-stat-value" :class="anteprima.cessione.plusvalenza >= 0 ? 'pos' : 'neg'">{{ eur(anteprima.cessione.plusvalenza) }}</span>
@@ -305,7 +306,7 @@ async function elimina(r) {
 .avviso-riga { margin-top: 8px; font-size: var(--font-size-xs); padding: 6px 10px; border-radius: var(--radius-sm); }
 .avviso-warn { background: var(--warn-bg); color: var(--warn); font-weight: 600; }
 .avviso-info { background: var(--ground); border: 1px solid var(--line); color: var(--ink-soft); }
-.azioni { display: flex; gap: var(--gap-sm); flex-wrap: wrap; margin: 14px 0; }
+.azioni { margin: 14px 0; }
 .anteprima { margin-top: 14px; }
 .tabella-registro th:nth-child(n+4):nth-child(-n+6), .tabella-registro td:nth-child(n+4):nth-child(-n+6) { text-align: center; }
 .tabella-scroll { position: relative; overflow-x: auto; max-height: 320px; overflow-y: auto; }

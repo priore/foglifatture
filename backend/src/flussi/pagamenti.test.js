@@ -23,6 +23,45 @@ test('il modello ha fatture pagate, parziali e aperte', async () => {
   assert.ok(chiavi.includes(`3-${CLI.it}`));
 });
 
+// Prova su una fattura del modello senza lasciarla cambiata per i test successivi, anche se un controllo fallisce.
+async function conOriginale(mese, prova) {
+  const { readJson, writeJson } = await import('../lib/jsonStore.js');
+  const percorso = `invoices/${ANNO}-0${mese}-${CLI.it}.json`;
+  const originale = await readJson(percorso);
+  try {
+    await prova({ originale, leggi: () => readJson(percorso), scrivi: (f) => writeJson(percorso, f) });
+  } finally {
+    await writeJson(percorso, originale);
+  }
+}
+
+test('GET, scadenza e rigenerazione della fattura riportano residuo e stato, mai scritti su disco', () => conOriginale(2, async ({ leggi }) => {
+  const pagata = await fattura(1, CLI.it);
+  assert.deepEqual([pagata.stato, pagata.residuo], ['pagata', 0]);
+  const parziale = await fattura(2, CLI.it);
+  const residuo = Number((parziale.nettoAPagare - 100).toFixed(2));
+  assert.deepEqual([parziale.stato, parziale.residuo], ['parziale', residuo]);
+  const scadenza = await amb.api('PATCH', `/api/invoice/${ANNO}/2/${CLI.it}/scadenza-pagamento`, { dataScadenzaPagamento: `${ANNO}-12-31` });
+  assert.deepEqual([scadenza.corpo.stato, scadenza.corpo.residuo], ['parziale', residuo]);
+  const rigenerata = await generaFattura(amb, ANNO, 2, CLI.it);
+  assert.deepEqual([rigenerata.corpo.stato, rigenerata.corpo.residuo], ['parziale', residuo]);
+  const suDisco = await leggi();
+  assert.deepEqual(['stato', 'residuo', 'totalePagato', 'daRimborsare'].filter((k) => k in suDisco), []);
+}));
+
+test('rigenerare una fattura nel vecchio formato (solo dataPagamento) conserva l\'incasso', () => conOriginale(1, async ({ originale, leggi, scrivi }) => {
+  const { pagamenti, ...vecchia } = originale;
+  const data = pagamenti.at(-1).data;
+  // Importo vecchio più basso di 100: l'incassato resta quello, la fattura rigenerata risulta parziale per la differenza.
+  const incassato = Number((vecchia.nettoAPagare - 100).toFixed(2));
+  await scrivi({ ...vecchia, nettoAPagare: incassato, dataPagamento: data });
+  const r = await generaFattura(amb, ANNO, 1, CLI.it);
+  assert.equal(r.stato, 200, r.testo?.slice(0, 200));
+  assert.deepEqual([r.corpo.stato, r.corpo.residuo, r.corpo.dataPagamento], ['parziale', 100, data]);
+  const suDisco = await leggi();
+  assert.deepEqual([suDisco.pagamenti, suDisco.dataPagamento], [[{ data, importo: incassato }], data]);
+}));
+
 test('incasso parziale poi saldo: lo stato passa da aperta a parziale a pagata', async () => {
   const f = await fattura(3, CLI.it);
   const r1 = await conferma(3, CLI.it, 1000);

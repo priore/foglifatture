@@ -118,6 +118,9 @@ test('BTC imprevisto: movimenti non validi rifiutati (tipo, data, satoshi, txid,
 test('BTC: valore di mercato di fine anno impostabile e validato', async () => {
   assert.equal((await amb.api('PUT', `${F}/btc/rw/valore-mercato`, { anno: ANNO, prezzoEurBtc: 88000 })).stato, 200);
   assert.equal((await amb.api('PUT', `${F}/btc/rw/valore-mercato`, { anno: ANNO, prezzoEurBtc: -1 })).stato, 400);
+  // Campo vuoto o non numerico dal client (0, NaN che in JSON diventa null): rifiutati, il valore resta.
+  for (const prezzoEurBtc of [0, null, 'abc', undefined]) assert.equal((await amb.api('PUT', `${F}/btc/rw/valore-mercato`, { anno: ANNO, prezzoEurBtc })).stato, 400, String(prezzoEurBtc));
+  assert.equal((await get(`/btc/rw?anno=${ANNO}`)).corpo.ivca.valoreMercato, 88000);
 });
 
 test('BTC: giacenza iniziale dichiarata una volta; la seconda chiede come procedere', async () => {

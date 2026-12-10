@@ -4,8 +4,14 @@ import { chiaveNumero, progressivoNumero, progressiviSequenza } from './numeroFa
 
 test('progressivo: sole cifre e forme composte con l\'anno', () => {
   const casi = [['12', 12], ['0012', 12], [' 7 ', 7], ['2026', 2026], ['12/2025', 12], ['2025/12', 12], ['FPR 12/25', 12], ['25/12', 12], ['25/25', 25],
-    ['2025-001', 1], ['FT-007', 7], ['12/A', 12], ['12.10', 12]];
+    ['2025-001', 1], ['FT-007', 7], ['12/A', 12], ['12.10', 12],
+    ['S1/12', 12], ['12/S1', 12], ['S1-12/2025', 12], ['2025/S1/12', 12], ['S1/12/25', 12], ['FT12/25', 12], ['FT12/2025', 12], ['12bis', 12],
+    ['S1/12/1', 12], ['S1/25', 1], ['S1', 1], ['FT12/1', 12], ['FT12/3', 12], ['12A/3', 12], ['12bis/2', 12], ['nº12/1', 12]];
   for (const [numero, atteso] of casi) assert.equal(progressivoNumero(numero, 2025), atteso, numero);
+});
+
+test('progressivo: anno nel numero diverso da quello del documento', () => {
+  for (const numero of ['FT12/25', 'FPR12/25', 'FT12-25', '12bis/25']) assert.equal(progressivoNumero(numero, 2026), 12, numero);
 });
 
 test('progressivo assente: nessuna cifra, solo l\'anno, valore mancante', () => {

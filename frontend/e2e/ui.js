@@ -43,9 +43,9 @@ async function davantiAlSandbox(amb, rotteExtra) {
   return { base: `http://127.0.0.1:${server.address().port}`, chiudi: () => new Promise((ok) => server.close(ok)) };
 }
 
-// `rotteExtra`: [[percorso, router]] montate davanti al sandbox. `scriptIniziale`: eseguito in ogni pagina prima del suo codice.
-export async function avviaUi({ terminiAccettati = true, viewport = { width: 1280, height: 900 }, rotteExtra, scriptIniziale } = {}) {
-  const amb = await creaAmbiente({ statico: true });
+// `extra`: route reali in più del sandbox (vedi creaAmbiente). `rotteExtra`: [[percorso, router]] montate davanti al sandbox. `scriptIniziale`: eseguito in ogni pagina prima del suo codice.
+export async function avviaUi({ terminiAccettati = true, viewport = { width: 1280, height: 900 }, rotteExtra, scriptIniziale, accettaUscita = false, extra } = {}) {
+  const amb = await creaAmbiente({ statico: true, extra });
   const davanti = rotteExtra ? await davantiAlSandbox(amb, rotteExtra) : null;
   const base = davanti?.base ?? amb.base;
   const modello = await popolaModello(amb);
@@ -57,13 +57,16 @@ export async function avviaUi({ terminiAccettati = true, viewport = { width: 128
   await contesto.route((url) => !['127.0.0.1', 'localhost'].includes(url.hostname), (route) => route.fulfill({
     status: 503, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: '{}',
   }));
+  // Con le rotte delle regole montate, controllo fonti e spiegazioni AI uscirebbero dal server: il browser non le raggiunge.
+  if (extra?.includes('regoleFiscali')) await contesto.route(/\/api\/regole-fiscali\/.*(controlla-ora|spiega)/, (route) => route.fulfill({ status: 503, json: { errore: 'servizio non disponibile' } }));
   const page = await contesto.newPage();
   if (scriptIniziale) await page.addInitScript(scriptIniziale);
   page.setDefaultTimeout(5000);
   const errori = [];
   page.on('console', (m) => { if (m.type() === 'error' && !ATTESI.some((r) => r.test(m.text()))) errori.push(`console: ${m.text().slice(0, 300)} @ ${m.location().url.replace(base, '')}`); });
   page.on('pageerror', (e) => errori.push(`pageerror: ${e.message}\n${(e.stack || '').split('\n').slice(0, 4).join('\n')} @ ${page.url().replace(base, '')}`));
-  page.on('dialog', (d) => { errori.push(`dialog nativo inatteso: ${d.message()}`); d.dismiss(); });
+  // «Esci dalla pagina?» (ore non salvate): solo dove il test lo prevede (`accettaUscita`) l'utente conferma di uscire.
+  page.on('dialog', (d) => { if (accettaUscita && d.type() === 'beforeunload') { d.accept(); return; } errori.push(`dialog nativo inatteso: ${d.message() || d.type()}`); d.dismiss(); });
 
   const vai = async (percorso) => { errori.length = 0; await page.goto(base + percorso); await page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => {}); /* alcune viste fanno polling: basta il load */ };
   return {
@@ -74,6 +77,13 @@ export async function avviaUi({ terminiAccettati = true, viewport = { width: 128
     },
     async chiudi() { await browser.close(); await davanti?.chiudi(); await amb.chiudi(); },
   };
+}
+
+// Salvataggio del timesheet non disponibile (503, già tra gli errori di console attesi) finché non si chiama `ripara()`.
+export async function guastaSalvataggioOre(page) {
+  const url = '**/api/timesheet/**';
+  await page.route(url, (route) => (route.request().method() === 'PUT' ? route.fulfill({ status: 503, json: { errore: 'servizio non disponibile' } }) : route.fallback()));
+  return () => page.unroute(url);
 }
 
 // Campo di un form identificato dalla sua etichetta (label seguita dal suo input/textarea).
@@ -87,6 +97,9 @@ export async function scegliData(page, indiceCampo, giorno, ambito = '.cal-box '
 }
 
 export const popup = (page) => page.locator('.cal-box').last();
+
+// Tappa della pagina Fattura («Prepara», «Emetti», «Incassa»).
+export const tappa = (page, nome) => page.getByRole('tab', { name: new RegExp(nome) }).click();
 
 // Pulsante visibile per nome (la UI ha cloni responsive nascosti per layout compatto/esteso).
 export const pulsante = (page, nome, opzioni = {}) => page.getByRole('button', { name: nome, ...opzioni }).filter({ visible: true });

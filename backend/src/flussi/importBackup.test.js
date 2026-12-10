@@ -4,6 +4,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { creaAmbiente } from './ambiente.js';
 import { popolaModello, configModello, CLI, ANNO } from './datiModello.js';
+import { creaZip } from '../lib/zipDiProva.js';
 
 let amb;
 before(async () => { amb = await creaAmbiente(); await popolaModello(amb); });
@@ -17,6 +18,17 @@ const suAmbienteVuoto = (fn) => amb.conDatiVuoti(async () => {
   const cfg = configModello(amb.radice);
   await amb.api('PUT', '/api/config', { fornitore: cfg.fornitore, sdi: cfg.sdi, clienti: [cfg.clienti[0]] });
   return fn(amb);
+});
+
+test('import storico: una fattura importata spunta «La prima fattura» di «Per iniziare»', async () => {
+  const xml = await xmlDi(1, CLI.it);
+  await suAmbienteVuoto(async (b) => {
+    const passo = async () => (await b.api('GET', '/api/forfettario/per-iniziare')).corpo.passi.find((p) => p.id === 'fattura').fatto;
+    assert.equal(await passo(), false);
+    const r = await b.api('POST', '/api/import/fattura', file('IT01234567890_PERINIZ.xml', xml));
+    assert.equal(r.stato, 200, r.testo.slice(0, 200));
+    assert.equal(await passo(), true);
+  });
 });
 
 test('import fattura XML: round-trip di una fattura emessa, segnata come storica e non rigenerabile', async () => {
@@ -43,6 +55,33 @@ test('import: cliente sconosciuto creato dall\'anagrafica XML (mai sovrascrivend
     const dopo = (await b.api('GET', '/api/config')).corpo.clienti;
     assert.equal(dopo.length, prima + 1);
     assert.ok(dopo.some((c) => c.denominazione === 'Cliente Rivalsa S.r.l.'));
+  });
+});
+
+test('reimport: CAP del cliente e progressivo di invio salvati senza zeri tornano quelli dell\'XML', async () => {
+  const originale = await xmlDi(1, CLI.it);
+  const xml = originale.replace(/<ProgressivoInvio>[^<]*</, '<ProgressivoInvio>00007<')
+    .replace(/(<CessionarioCommittente>[\s\S]*?<CAP>)[^<]*</, '$100100<');
+  await suAmbienteVuoto(async (b) => {
+    // Stato lasciato dagli import precedenti: progressivo e CAP senza zeri.
+    const vecchia = xml.replace('>00007<', '>7<');
+    const importa = async (nome, contenuto) => {
+      const r = await b.api('POST', '/api/import/fattura', file(nome, contenuto));
+      assert.equal(r.stato, 200, r.testo.slice(0, 200));
+      return r.corpo.clienteId;
+    };
+    const clienteId = await importa('vecchia.xml', vecchia);
+    const progressivo = async () => (await b.api('GET', `/api/invoice/${ANNO}/1/${clienteId}`)).corpo.invii[0].progressivoInvio;
+    const cliente = async () => (await b.api('GET', '/api/config')).corpo.clienti.find((c) => c.id === clienteId);
+    const { clienti } = (await b.api('GET', '/api/config')).corpo;
+    await b.api('PUT', '/api/config', { clienti: clienti.map((c) => (c.id === clienteId ? { ...c, cap: '100' } : c)) });
+    assert.deepEqual([await progressivo(), (await cliente()).cap], ['7', '100']);
+
+    await importa('storica.xml', xml);
+    assert.deepEqual([await progressivo(), (await cliente()).cap], ['00007', '00100']);
+
+    await importa('vecchia.xml', vecchia);
+    assert.equal(await progressivo(), '00007', 'un XML senza zeri non li toglie');
   });
 });
 
@@ -161,6 +200,21 @@ test('import ZIP: file non zip rifiutato, senza file rifiutato', async () => {
   assert.equal((await amb.api('POST', '/api/import/zip', new FormData())).stato, 400);
 });
 
+test('import ZIP: il reimport della stessa fattura non è segnalato, lo stesso numero in un altro mese sì', async () => {
+  const xml = await xmlDi(2, CLI.it);
+  const altroMese = xml.replace(/<Data>\d{4}-\d{2}/, `<Data>${ANNO}-11`);
+  for (const [contenuto, atteso] of [[xml, undefined], [altroMese, /già presente/]]) {
+    const r = await amb.api('POST', '/api/import/zip/anteprima', file('a.zip', creaZip([{ nome: 'f.xml', contenuto: Buffer.from(contenuto) }])));
+    assert.equal(r.stato, 200, r.testo.slice(0, 200));
+    if (atteso) assert.match(r.corpo.file[0].avviso, atteso);
+    else assert.equal(r.corpo.file[0].avviso, undefined);
+  }
+  // Con un altro cliente scelto a mano l'import creerebbe un doppione: l'avviso resta.
+  const scelto = file('a.zip', creaZip([{ nome: 'f.xml', contenuto: Buffer.from(xml) }]));
+  scelto.append('clienteId', CLI.rivalsa);
+  assert.match((await amb.api('POST', '/api/import/zip/anteprima', scelto)).corpo.file[0].avviso, /già presente/);
+});
+
 // ── Backup ─────────────────────────────────────────────────────
 const stato = async () => ({
   config: (await amb.api('GET', '/api/config')).corpo.clienti.map((c) => c.id),
@@ -254,6 +308,7 @@ test('cliente PA creato dall\'import XML: emissione rifiutata senza consumare nu
     await b.api('PUT', '/api/config', { clienti: clienti.map((c) => (c.id === r.corpo.clienteId ? { ...c, codiceDestinatarioSdi: 'ABCDEFG' } : c)) });
     const ok = await b.api('POST', `${storica}/nota-credito`, { conferma: true });
     assert.equal(ok.stato, 200, ok.testo.slice(0, 200));
+    assert.deepEqual([ok.corpo.stato, ok.corpo.residuo <= 0], ['stornata', true]);
     assert.notEqual(await prossimoNumeroInSequenza(), prima);
     await b.api('PUT', '/api/config', { clienti });
     assert.equal((await b.api('GET', `/api/invoice/${ANNO}/6/${r.corpo.clienteId}`)).stato, 404);

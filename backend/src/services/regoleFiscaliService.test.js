@@ -2,7 +2,8 @@
 // Le funzioni che accedono al filesystem sono verificate sulla struttura del pacchetto reale.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -96,4 +97,48 @@ test('statoProvvisorie: verificatoIl assente o oltre 12 mesi sono provvisorie co
   const vecchie = statoProvvisorie({ anno: 2026, aggiornate: true, verificatoIl: '2026-10-19' }, new Date('2027-11-01'));
   assert.equal(vecchie.provvisorie, true);
   assert.match(vecchie.banner, /oltre 12 mesi/);
+});
+
+test('regole confermate: valori conservati, fonti aggiornate solo dove il valore coincide', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'regole-'));
+  const { setDataDir, writeJson } = await import('../lib/jsonStore.js');
+  const { regoleAnno } = await import('./regoleFiscaliService.js');
+  setDataDir(dir);
+  try {
+    const pacchetto = await leggiPacchetto(2026);
+    const confermate = structuredClone(pacchetto);
+    confermate.cripto.fonti = { aliquota33: { id: 'vecchia' } };
+    confermate.cripto.codiciTributo = Object.fromEntries(Object.entries(pacchetto.cripto.codiciTributo).reverse());
+    confermate.forfettario.aliquotaRidotta = 7;
+    confermate.forfettario.fonti.aliquotaRidotta = { id: 'confermata' };
+    await writeJson('regole-attive/2026.json', confermate);
+
+    const r = await regoleAnno(2026);
+    assert.deepEqual(r.cripto.fonti.aliquotaPlusvalenze, pacchetto.cripto.fonti.aliquotaPlusvalenze);
+    assert.deepEqual(r.cripto.fonti.codiciTributo, pacchetto.cripto.fonti.codiciTributo); // ordine delle chiavi indifferente
+    assert.equal(r.cripto.fonti.aliquota33.id, 'vecchia');
+    assert.equal(r.forfettario.aliquotaRidotta, 7);
+    assert.equal(r.forfettario.fonti.aliquotaRidotta.id, 'confermata');
+    assert.deepEqual(r.scadenze.proroga2026.fonti, pacchetto.scadenze.proroga2026.fonti);
+
+    // Un pacchetto scaricato più recente ma non confermato non porta le sue fonti.
+    const scaricato = structuredClone(pacchetto);
+    scaricato.verificatoIl = '2099-01-01';
+    scaricato.cripto.fonti.aliquotaPlusvalenze = { id: 'scaricata' };
+    await writeJson('regole-scaricate/2026.json', scaricato);
+    assert.equal((await regoleAnno(2026)).cripto.fonti.aliquotaPlusvalenze.id, 'l207-2024');
+
+    // Regole confermate più recenti del pacchetto incluso: restano le loro fonti.
+    await writeJson('regole-attive/2026.json', { ...confermate, verificatoIl: '2099-01-01' });
+    assert.equal((await regoleAnno(2026)).cripto.fonti.aliquotaPlusvalenze, undefined);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('cripto: ogni valore con fonte ha la chiave uguale al nome del campo', async () => {
+  const { cripto } = await leggiPacchetto(2026);
+  for (const campo of ['aliquotaPlusvalenze', 'franchigia', 'aliquotaIvca', 'metodoCosto', 'codiciTributo']) {
+    assert.ok(cripto.fonti[campo], campo);
+  }
 });

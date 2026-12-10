@@ -5,8 +5,9 @@ import { formattaEuro } from '../composables/useFormati.js';
 import SelectField from '../components/common/SelectField.vue';
 import DateField from '../components/common/DateField.vue';
 import ModuloPopup from '../components/common/ModuloPopup.vue';
-// Versamenti F24 effettivi (imposta sostitutiva, INPS) inseriti a mano, confrontati con
-// l'imposta stimata dal regime forfettario.
+import F24Situazione from '../components/F24Situazione.vue';
+// Pagina F24: scadenze, bollo, crediti e prospetto (F24Situazione), poi i versamenti effettivi
+// inseriti a mano e confrontati con l'imposta stimata dal regime forfettario.
 import { ref, computed, onMounted, watch } from 'vue';
 import { api } from '../services/api.js';
 
@@ -14,6 +15,12 @@ const anni = Array.from({ length: 6 }, (_, i) => new Date().getFullYear() - i);
 const impostaStimata = ref(0);
 const versamenti = ref([]);
 const errore = ref('');
+const situazione = ref(null);
+// Dopo una modifica ai versamenti si aggiorna tutta la pagina.
+async function aggiornaPagina() {
+  situazione.value?.ricarica();
+  await carica();
+}
 
 const ricerca = ref('');
 const filtroTipo = ref('');
@@ -46,7 +53,7 @@ async function confermaImportaTesto() {
     anteprimaImport.value = null;
     testoIncollato.value = '';
     errore.value = aggiornati ? `Importati ${importati.length} (${aggiornati} già presenti, aggiornati).` : '';
-    await carica();
+    await aggiornaPagina();
   } catch (err) {
     errore.value = err.message;
   } finally {
@@ -73,7 +80,7 @@ async function salvaVersamento() {
     await api.aggiungiVersamentoF24(nuovoVersamento.value);
     nuovoVersamento.value = { data: '', tipo: tipiVersamento[0], importo: null, codice: '' };
     mostraFormVersamento.value = false;
-    await carica();
+    await aggiornaPagina();
   } catch (err) {
     errore.value = err.message;
   }
@@ -81,8 +88,12 @@ async function salvaVersamento() {
 
 async function rimuoviVersamento(id) {
   if (!(await chiediConferma('Eliminare il versamento registrato?', { titolo: 'Elimina versamento', ok: 'Elimina' }))) return;
-  await api.eliminaVersamentoF24(id);
-  await carica();
+  try {
+    await api.eliminaVersamentoF24(id);
+    await aggiornaPagina();
+  } catch (err) {
+    errore.value = err.message;
+  }
 }
 
 onMounted(carica);
@@ -104,8 +115,8 @@ function esportaCsv() {
 <template>
   <div>
     <div class="page-head">
-      <div><h1>Versamenti F24</h1><p>Registrazione manuale dei versamenti effettivi, confronto con l'imposta stimata</p></div>
-      <SelectField titolo="Anno" descrizione="Anno dei versamenti da mostrare" v-model.number="annoSelezionato" class="status">
+      <div><h1>F24</h1><p>Scadenze, versamenti e crediti</p></div>
+      <SelectField titolo="Anno" descrizione="Anno di scadenze e versamenti da mostrare" v-model.number="annoSelezionato" class="status">
         <option v-for="a in anni" :key="a" :value="a">{{ a }}</option>
       </SelectField>
     </div>
@@ -119,6 +130,8 @@ function esportaCsv() {
       </div>
       <div class="stat"><div class="label">Residuo da versare</div><div class="value">{{ formattaEuro(Math.max(impostaStimata - totaleVersato, 0)) }}</div></div>
     </div>
+
+    <F24Situazione ref="situazione" />
 
     <div class="card" style="margin-top:20px">
       <div class="card-head">

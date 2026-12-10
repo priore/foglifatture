@@ -16,6 +16,7 @@ export async function richiesta(percorso, opzioni = {}) {
     if (corpo.tipo) errore.tipo = corpo.tipo;
     if (corpo.codice) errore.codice = corpo.codice;
     if (corpo.previsione) errore.previsione = corpo.previsione;
+    if (corpo.attuale) errore.attuale = corpo.attuale;
     throw errore;
   }
   const tipo = risposta.headers.get('content-type') || '';
@@ -54,15 +55,16 @@ export const api = {
   // Timesheet mensile
   listMesiTimesheet: () => richiesta('/timesheet'),
   getTimesheet: (anno, mese, clienteId) => richiesta(`/timesheet/${anno}/${mese}/${clienteId}`),
-  saveTimesheet: (anno, mese, clienteId, giorni) =>
-    richiesta(`/timesheet/${anno}/${mese}/${clienteId}`, { method: 'PUT', body: JSON.stringify({ giorni }) }),
+  saveTimesheet: (anno, mese, clienteId, giorni, rev) =>
+    richiesta(`/timesheet/${anno}/${mese}/${clienteId}`, { method: 'PUT', body: JSON.stringify({ giorni, rev }) }),
   urlExportVms: (anno, mese, clienteId) => `${BASE_URL}/timesheet/${anno}/${mese}/${clienteId}/export-vms`,
 
-  // Fattura Pro-Forma
+  // Fatture
   anteprimaFattura: (anno, mese, clienteId) => richiesta(`/invoice/${anno}/${mese}/${clienteId}/anteprima`),
   anteprimaFatturaManuale: (anno, mese, clienteId, importo) => richiesta(`/invoice/${anno}/${mese}/${clienteId}/anteprima-manuale?importo=${importo}`),
   getFattura: (anno, mese, clienteId) => richiesta(`/invoice/${anno}/${mese}/${clienteId}`).catch(() => null),
   listMesiFatturati: () => richiesta('/invoice'),
+  elencoDocumenti: () => richiesta('/invoice/elenco'),
   sequenzaFatture: () => richiesta('/invoice/sequenza'),
   generaFattura: (anno, mese, clienteId, dati = {}) =>
     richiesta(`/invoice/${anno}/${mese}/${clienteId}/genera`, { method: 'POST', body: JSON.stringify(dati) }),
@@ -93,7 +95,7 @@ export const api = {
 
   // PEC guidata: gestori preconfigurati, prova passo-passo, PEC di prova allo SDI
   gestoriPec: () => richiesta('/pec/gestori'),
-  provaPec: () => richiesta('/pec/prova', { method: 'POST' }),
+  provaPec: (pec) => richiesta('/pec/prova', { method: 'POST', body: JSON.stringify({ pec }) }),
   provaPecSdi: () => richiesta('/pec/prova-sdi', { method: 'POST', body: JSON.stringify({ conferma: true }) }),
   risposteProvaPecSdi: (dal) => richiesta(`/pec/prova-sdi/risposte?dal=${encodeURIComponent(dal)}`),
 
@@ -125,9 +127,10 @@ export const api = {
       .then(async r => { if (!r.ok) throw new Error((await r.json().catch(() => ({}))).errore || `Errore HTTP ${r.status}`); return r.json(); });
   },
 
-  analizzaZip: (file) => {
+  analizzaZip: (file, clienteId) => {
     const form = new FormData();
     form.append('file', file);
+    if (clienteId) form.append('clienteId', clienteId);
     return fetch(`${BASE_URL}/import/zip/anteprima`, { method: 'POST', body: form })
       .then(async r => { if (!r.ok) throw new Error((await r.json().catch(() => ({}))).errore || `Errore HTTP ${r.status}`); return r.json(); });
   },
@@ -304,6 +307,8 @@ export const api = {
   // Widget dashboard: fatture non incassate, prossime scadenze fiscali
   fattureAperte: () => richiesta('/forfettario/fatture-aperte'),
   scadenzeFiscali: () => richiesta('/forfettario/scadenze-fiscali'),
+  daFare: () => richiesta('/forfettario/da-fare'),
+  perIniziare: () => richiesta('/forfettario/per-iniziare'),
 
   // Template di stampa (fattura/timesheet)
   listTemplates: (tipo) => richiesta(`/templates${tipo ? `?tipo=${tipo}` : ''}`),

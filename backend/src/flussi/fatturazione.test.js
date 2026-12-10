@@ -185,6 +185,8 @@ test('nota di credito: richiede conferma e fattura accettata; poi storna e blocc
     const xml = await amb.api('GET', `${base}/xml`);
     assert.equal(xml.stato, 200);
     assert.match(xml.testo, /TD04/);
+    const elenco = (await amb.api('GET', '/api/invoice/elenco')).corpo;
+    assert.ok(elenco.some((d) => d.nota === true), 'la nota di credito è nell\'elenco di ricerca');
   }
 });
 
@@ -220,4 +222,14 @@ test('imprevisto: doppio click concorrente su «Emetti» non brucia numeri (ness
   }
   numeri.sort((a, b) => a - b);
   numeri.forEach((n, i) => assert.equal(n, i + 1, `buco: ${numeri.join(',')}`));
+});
+
+test('elenco documenti per la ricerca: solo identificativi, nessun importo', async () => {
+  const r = await amb.api('GET', '/api/invoice/elenco');
+  assert.equal(r.stato, 200);
+  const numeri = new Set(r.corpo.filter((d) => !d.nota).map((d) => Number(d.numero)));
+  for (let n = 1; n <= 8; n++) assert.ok(numeri.has(n), `fattura ${n} nell'elenco`);
+  assert.ok(r.corpo.every((d) => d.numero && d.numero !== 'undefined'), 'ogni documento ha un numero');
+  assert.ok(r.corpo.every((d) => typeof d.anno === 'number' && typeof d.mese === 'number'), 'anno e mese numerici');
+  for (const d of r.corpo) assert.deepEqual(Object.keys(d).sort(), ['anno', 'clienteId', 'mese', 'nota', 'numero']);
 });

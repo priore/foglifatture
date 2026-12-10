@@ -15,7 +15,8 @@ export function traduciErrorePec(err) {
     return 'Accesso rifiutato: controlla indirizzo e password. Alcuni gestori richiedono una password dedicata per i programmi di posta.';
   }
   if (code === 'ENOTFOUND' || code === 'EDNS') return 'Server non trovato: controlla il nome del server.';
-  if (code === 'ECONNREFUSED') return 'Connessione rifiutata: controlla la porta.';
+  // nodemailer riporta il rifiuto come ESOCKET: il motivo resta solo nel messaggio.
+  if (code === 'ECONNREFUSED' || /ECONNREFUSED/.test(msg)) return 'Connessione rifiutata: controlla la porta.';
   if (['ETIMEDOUT', 'ETIMEOUT', 'ECONNECTION'].includes(code) || /timed? ?out/i.test(msg)) {
     return 'Il server non risponde (timeout): controlla server, porta e connessione.';
   }
@@ -49,6 +50,46 @@ function creaImap(pec) {
     auth: { user: pec.casellaMittente, pass: pec.passwordMittente },
     logger: false, connectionTimeout: TIMEOUT_MS, greetingTimeout: TIMEOUT_MS,
   });
+}
+
+const CAMPI_CONNESSIONE = ['smtpHost', 'smtpPort', 'smtpSecure', 'imapHost', 'imapPort', 'imapSecure', 'casellaMittente'];
+const HOST = /^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/;
+
+// Forma canonica per confrontare con il salvato (anche in forme vecchie: porta stringa, host con spazi o maiuscole).
+function normalizza(k, v) {
+  if (k.endsWith('Port')) return Number(v);
+  if (k.endsWith('Secure')) return Boolean(v);
+  return typeof v === 'string' ? v.trim().toLowerCase() : v;
+}
+
+function valido(k, v) {
+  if (k.endsWith('Host')) return typeof v === 'string' && HOST.test(v.trim());
+  if (k.endsWith('Port')) { if (typeof v !== 'number' && !(typeof v === 'string' && /^\d{1,5}$/.test(v))) return false; const n = Number(v); return Number.isInteger(n) && n >= 1 && n <= 65535; }
+  if (k.endsWith('Secure')) return typeof v === 'boolean';
+  return typeof v === 'string' && v.length <= 254 && !/[\s<>\u0000-\u001f]/.test(v);
+}
+
+/**
+ * Valori del modulo sopra quelli salvati, solo campi di connessione (validati). Restituisce { pec } o { errore }.
+ * La password salvata non segue mai un server o una casella diversi da quelli salvati: serve quella del modulo.
+ */
+export function uniscoPecProva(salvata, form) {
+  salvata ??= {};
+  const unita = { ...salvata };
+  if (!form || typeof form !== 'object') return { pec: unita };
+  let cambiato = false;
+  for (const k of CAMPI_CONNESSIONE) {
+    if (form[k] === undefined || form[k] === null || form[k] === '') continue;
+    if (!valido(k, form[k])) return { errore: `Valore non valido: ${k}.` };
+    const v = k.endsWith('Port') ? Number(form[k]) : typeof form[k] === 'string' ? form[k].trim() : form[k];
+    if (normalizza(k, v) !== normalizza(k, salvata[k])) cambiato = true;
+    unita[k] = v;
+  }
+  // Il client riceve la password mascherata (••••): non è una password digitata.
+  const password = typeof form.passwordMittente === 'string' && !/^[•*]+$/.test(form.passwordMittente) ? form.passwordMittente : '';
+  if (password) unita.passwordMittente = password;
+  else if (cambiato) return { errore: 'Per provare impostazioni di connessione diverse da quelle salvate inserisci la password.' };
+  return { pec: unita };
 }
 
 /** Prova senza inviare nulla: connessione e accesso, prima SMTP poi IMAP. */

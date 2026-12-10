@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { readFile } from 'node:fs/promises';
 import { getConfig } from '../services/configService.js';
-import { provaConnessionePec, inviaPecProvaSdi, leggiRisposteProvaSdi } from '../services/pecProvaService.js';
+import { provaConnessionePec, uniscoPecProva, inviaPecProvaSdi, leggiRisposteProvaSdi } from '../services/pecProvaService.js';
 
 export const pecRoutes = Router();
 
@@ -17,10 +17,12 @@ pecRoutes.get('/gestori', async (req, res) => {
   res.json(gestori);
 });
 
-// Prova con la configurazione SALVATA (la password vive nel Keychain, non nel form).
+// Prova con i valori del modulo (se presenti) sopra la configurazione salvata: non serve salvare prima.
+// Una password non inviata resta quella salvata (può vivere nel Keychain).
 pecRoutes.post('/prova', async (req, res) => {
-  const { pec } = await getConfig();
-  if (!pecCompleta(pec)) return res.status(400).json({ errore: 'Configurazione PEC incompleta: salva server, casella e password.' });
+  const { pec, errore } = uniscoPecProva((await getConfig()).pec, req.body?.pec);
+  if (errore) return res.status(400).json({ errore });
+  if (!pecCompleta(pec)) return res.status(400).json({ errore: 'Configurazione PEC incompleta: inserisci server, casella e password.' });
   res.json(await provaConnessionePec(pec));
 });
 

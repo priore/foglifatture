@@ -7,7 +7,7 @@ import { XMLParser } from 'fast-xml-parser';
 import { access, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { importaTimesheetDaXls, estraiAnnoMeseDaNomeFile } from '../services/xlsTimesheetImporter.js';
-import { importaFatturaDaXml, eFatturaRicevuta, normalizzaPiva, unisciConEsistente } from '../services/xmlInvoiceImporter.js';
+import { importaFatturaDaXml, eFatturaRicevuta, normalizzaPiva, unisciConEsistente, ripristinaZeriCliente } from '../services/xmlInvoiceImporter.js';
 import { analizzaZip, segnalaNumeriDuplicati } from '../services/importZipService.js';
 import { archiviaRicevuta } from '../services/sdiRicevuteService.js';
 import { saveTimesheet } from '../services/timesheetService.js';
@@ -155,6 +155,9 @@ async function importaUnaFatturaXml(buffer, originalname, clienteIdRichiesto) {
   const esistente = await getInvoice(letta.anno, letta.mese, clienteId);
   const invoice = unisciConEsistente(esistente, letta);
   invoice.clienteId = clienteId;
+  const anagraficaXml = estraiAnagraficaCessionario(contenutoXml);
+  const clienti = config.clienti.map((c) => (c.id === clienteId ? ripristinaZeriCliente(c, anagraficaXml) : c));
+  if (clienti.some((c, i) => c !== config.clienti[i])) config = await saveConfig({ clienti });
   // Un XML FatturaPA esiste solo se è già stato realmente trasmesso allo SDI: il
   // documento originale non va più toccato, anche se qui invii[] resta vuoto perché
   // l'invio non è mai passato da questa app (vedi statoSdiFattura in sdiRicevuteService.js).
@@ -219,8 +222,9 @@ const uploadZip = multer({ storage: multer.memoryStorage(), limits: { fileSize: 
 importRoutes.post('/zip/anteprima', uploadZip.single('file'), async (req, res) => {
   if (!req.file) return res.status(400).json({ errore: 'Nessun file caricato' });
   try {
-    const { fornitore } = await getConfig();
-    const file = segnalaNumeriDuplicati(analizzaZip(req.file.buffer, fornitore?.partitaIva), await numeriInUso())
+    const { fornitore, clienti } = await getConfig();
+    const clienteDi = (v) => req.body.clienteId || risolviClienteIdDaXml(v.contenuto.toString('utf-8'), clienti);
+    const file = segnalaNumeriDuplicati(analizzaZip(req.file.buffer, fornitore?.partitaIva), await numeriInUso(), clienteDi)
       .map(({ nome, tipo, codiceTipo, motivo, anteprima, avviso }) => ({ nome, tipo, codiceTipo, motivo, anteprima, avviso }));
     res.json({ file });
   } catch (err) {

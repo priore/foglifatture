@@ -111,3 +111,40 @@ test('jsonStore: nessuna chiave risolve fuori dalla cartella dati (difesa in pro
   await assert.rejects(writeJson('timesheets/../../fuori.json', {}), { status: 400 });
   await assert.rejects(readJson('invoices/2026-03-../../../../x.json'), { status: 400 });
 });
+
+test('revisione: l\'app salva, Siri scrive senza revisione, il salvataggio con la revisione vecchia è rifiutato', async () => {
+  const url = `/api/timesheet/2029/4/${CLI.it}`;
+  const salva = (corpo) => amb.api('PUT', url, corpo);
+  const vuoto = (await amb.api('GET', url)).corpo;
+  assert.equal(vuoto.rev, 0);
+  const giorni = (inizio) => vuoto.giorni.map((g) => (g.giorno === 3 ? { ...g, inizioMattina: inizio, fineMattina: '13:00' } : g));
+  const app = await salva({ giorni: giorni('09:00'), rev: 0 });
+  assert.equal(app.stato, 200);
+  assert.equal(app.corpo.rev, 1);
+  const siri = await salva({ giorni: giorni('08:00') });
+  assert.equal(siri.corpo.rev, 2);
+  const vecchia = await salva({ giorni: giorni('10:00'), rev: 1 });
+  assert.equal(vecchia.stato, 409);
+  assert.equal(vecchia.corpo.codice, 'timesheet-conflitto');
+  assert.equal(vecchia.corpo.attuale.rev, 2);
+  assert.equal(vecchia.corpo.attuale.riepilogo.totaleOreDecimale, 5);
+  for (const rev of [-1, 1.5, '2', null]) assert.equal((await salva({ giorni: giorni('11:00'), rev })).stato, 400, `rev ${rev}`);
+  assert.equal((await amb.api('GET', url)).corpo.giorni[2].inizioMattina, '08:00', 'dopo rifiuti il file è invariato');
+  assert.equal((await salva({ giorni: giorni('10:00'), rev: 2 })).corpo.rev, 3);
+  // mese senza file ma con una revisione attesa: conflitto senza «attuale»
+  const assente = await amb.api('PUT', `/api/timesheet/2029/5/${CLI.it}`, { giorni: [], rev: 3 });
+  assert.equal(assente.stato, 409);
+  assert.equal(assente.corpo.attuale, undefined);
+});
+
+test('due scritture concorrenti con la stessa revisione: una passa, l\'altra va in conflitto e il file resta della prima', async () => {
+  const url = `/api/timesheet/2029/6/${CLI.it}`;
+  const vuoto = (await amb.api('GET', url)).corpo;
+  const giorni = (inizio) => vuoto.giorni.map((g) => (g.giorno === 1 ? { ...g, inizioMattina: inizio, fineMattina: '13:00' } : g));
+  const inviate = ['08:00', '10:00'];
+  const esiti = await Promise.all(inviate.map((i) => amb.api('PUT', url, { giorni: giorni(i), rev: 0 })));
+  assert.deepEqual(esiti.map((r) => r.stato).sort(), [200, 409]);
+  const salvato = (await amb.api('GET', url)).corpo;
+  assert.equal(salvato.rev, 1);
+  assert.equal(salvato.giorni[0].inizioMattina, inviate[esiti.findIndex((r) => r.stato === 200)]);
+});

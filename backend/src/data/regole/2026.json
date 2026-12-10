@@ -363,25 +363,25 @@
       "ivcaAccontoII": "1729"
     },
     "fonti": {
-      "aliquota33": {
+      "aliquotaPlusvalenze": {
         "id": "l207-2024",
-        "citazione": "TODO: estrarre testo esatto da L. 207/2024 art. 1 — aliquota 33% dal 2026",
-        "riferimento": "L. 207/2024 (Legge di Bilancio 2025)",
-        "url": null
+        "citazione": "Sulle plusvalenze e sugli altri proventi di cui alla lettera c-sexies) del comma 1 dell'articolo 67 … realizzati a decorrere dal 1° gennaio 2026 … è applicata con l'aliquota del 33 per cento",
+        "riferimento": "L. 207/2024 art. 1 c. 24; il 26% per i token di moneta elettronica in euro non è calcolato (dal 2027: D.Lgs. 117/2026 art. 304 c. 7)",
+        "url": "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:legge:2024-12-30;207!vig=2026-01-01~art1"
       },
       "franchigia": {
         "id": "l207-2024",
-        "citazione": "le plusvalenze realizzate a decorrere dal 1° gennaio 2025 concorrono senza limite d'importo alla formazione del reddito complessivo",
-        "riferimento": "L. 207/2024 art. 1 c. 25; Istruzioni PF 2026 Fasc. 2 p. 37",
-        "url": "https://www.agenziaentrate.gov.it/portale/modello-redditi-persone-fisiche-2026/modello-e-istruzioni"
+        "citazione": "all'articolo 67, comma 1, lettera c-sexies), primo periodo, le parole: «, non inferiori complessivamente a 2.000 euro nel periodo d'imposta» sono soppresse",
+        "riferimento": "L. 207/2024 art. 1 c. 25",
+        "url": "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:legge:2024-12-30;207!vig=2026-01-01~art1"
       },
-      "lifo": {
+      "metodoCosto": {
         "id": "circ-30e-2023",
         "citazione": "in caso di pluralità di cripto-attività aventi la medesima denominazione, deve essere assunto come costo o valore di acquisto quello determinato con il metodo L.I.F.O. (last in first out)",
         "riferimento": "Circ. AdE 30/E del 27/10/2023 §3.2.1, p. 55",
         "url": "https://www.agenziaentrate.gov.it/portale/documents/20143/5589638/Circolare+criptoattivita+del+27+ottobre+2023.pdf"
       },
-      "ivca": {
+      "aliquotaIvca": {
         "id": "pf2026-fasc2",
         "citazione": "Tale imposta è pari allo 0,20 per cento",
         "riferimento": "Istruzioni PF 2026 Fasc. 2 p. 52; L. 197/2022 art. 1 c. 146; DL 201/2011 art. 19 c. 18",

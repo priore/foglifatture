@@ -94,6 +94,11 @@
   --ok: #35694e;
   --ok-bg: #e6f0ea;
   --warn: #b5473a;
+  --on-warn: #ffffff;
+  --badge-size: 20px;
+  --badge-dot: 8px;
+  --badge-offset-x: 6px;
+  --badge-offset-y: 2px;
   --warn-bg: #f7e9e6;
   --warn-ink: #b5473a;
   --muted: #5f6d7a;
@@ -106,6 +111,7 @@
   --btn-info-bg: #d3e4f6; --btn-info-ink: #174a7c; --btn-info-line: #a6c6e8;
   --btn-ai-bg: #e9dcf3; --btn-ai-ink: #54307a; --btn-ai-line: #cfb5e3;
   --btn-warn-bg: #f6d5c6; --btn-warn-ink: #8a3410; --btn-warn-line: #e8ad92;
+  --info: #0ea5e9;
   --cyan-soft: #d3ecf1;
   --cyan-soft-ink: #0f5160;
 
@@ -124,7 +130,29 @@
   --font-size-xl: 1.7rem;
 
   --gap-sm: 8px;
+  --gap-xs: 4px;
+  --gap-2xs: 2px;
+  --tocco: 44px;
+  --bordo-sottile: 1px;
+  --larghezza-pannello: 28rem;
+  --z-pannello: 50;
+  --opacita-secondaria: .6;
+  --icona-aiuto: 1.4em;
   --gap-md: 10px;
+  --gap-card: 20px;
+  --gap-xsm: 6px;
+  --gap-lg: 12px;
+  --gap-xl: 14px;
+  --font-size-importo: 1.1rem;
+  --stacco-card: 22px;
+  --larghezza-riquadro: 180px;
+  --larghezza-testo-passo: 220px;
+  --larghezza-card-min: 445px;
+  --larghezza-pulsante-riga: 9rem;
+  --larghezza-pulsante-gruppo: 14rem;
+  --larghezza-selettore-pagina: 112px;
+  --larghezza-moduli-fattura: 340px;
+  --larghezza-anteprima-min: 480px;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -184,18 +212,25 @@ body {
 .sidebar.compresso { width: 72px; padding-left: 12px; padding-right: 12px; }
 .sidebar.compresso .brand, .sidebar.compresso .nav-txt, .sidebar.compresso .accordion-caret, .sidebar.compresso .side-foot span, .sidebar.compresso .side-foot-links { display: none; }
 .sidebar.compresso .brand-riga, .sidebar.compresso .side-foot { justify-content: center; }
+.nav-badge { margin-left: auto; min-width: var(--badge-size); padding: 0 var(--gap-xs); border-radius: var(--badge-size); background: var(--warn); color: var(--on-warn); font-size: var(--font-size-2xs); font-weight: 700; text-align: center; line-height: var(--badge-size); }
+.sidebar:not(.compresso) .nav a:has(.nav-badge) { padding-right: var(--gap-sm); } /* il nome della voce col contatore resta intero */
+/* Menu compresso: il contatore resta visibile come pallino sull'angolo dell'icona. */
+.sidebar.compresso .nav a { position: relative; }
+.sidebar.compresso .nav-badge { position: absolute; top: var(--badge-offset-y); right: var(--badge-offset-x); width: var(--badge-dot); height: var(--badge-dot); min-width: 0; padding: 0; line-height: 0; font-size: 0; }
 .sidebar.compresso .nav a { justify-content: center; padding-left: 0; padding-right: 0; }
 .sidebar.compresso .nav { scrollbar-width: none; }
 .sidebar.compresso .nav-sub { margin-left: 0; }
-.brand { font-family: 'Fraunces', serif; font-weight: 600; font-size: var(--font-size-lg); }
-.brand small { display: block; font-family: 'Inter'; font-weight: 500; font-size: var(--font-size-2xs); color: #9fb0be; letter-spacing: .12em; text-transform: uppercase; margin-top: 4px; }
+.brand { min-width: 0; font-family: 'Fraunces', serif; font-weight: 600; font-size: var(--font-size-lg); }
+.brand small { display: block; font-family: 'Inter'; font-weight: 500; font-size: var(--font-size-2xs); color: #9fb0be; letter-spacing: .12em; text-transform: uppercase; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 
 /* Barre di scorrimento sottili con i colori dell'app, ovunque (popup, pagina, tabelle). */
 * { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .nav { overflow-x: hidden; display: flex; flex-direction: column; gap: 4px; flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--muted) transparent; }
-.nav a { text-decoration: none; cursor: pointer; padding: 10px 12px; border-radius: var(--radius-md); font-size: var(--font-size-md); font-weight: 500; color: #c7d3dc; display: flex; align-items: center; gap: var(--gap-md); }
+.nav a, .nav-cerca { text-decoration: none; cursor: pointer; padding: 10px 12px; border-radius: var(--radius-md); font-size: var(--font-size-md); font-weight: 500; color: #c7d3dc; display: flex; align-items: center; gap: var(--gap-md); }
 .nav a.router-link-active { background: rgba(255,255,255,.08); color: #fff; }
-.nav a:hover { background: rgba(255,255,255,.06); }
+.nav a:hover, .nav-cerca:hover { background: rgba(255,255,255,.06); }
+.nav-cerca { border: 0; background: none; font-family: inherit; text-align: left; }
+.nav-tasto { margin-left: auto; font: inherit; font-size: var(--font-size-xs); opacity: var(--opacita-secondaria); }
 .nav .dot { width: 6px; height: 6px; border-radius: var(--radius-circle); background: var(--accent); opacity: 0; transition: opacity .15s; }
 .nav a.router-link-active .dot { opacity: 1; }
 .nav .accordion-caret, .nav-sub .accordion-caret { margin-left: auto; font-size: var(--font-size-sm); opacity: .6; transition: transform .15s; }
@@ -298,10 +333,12 @@ body {
 
 .main { padding: 32px 40px; max-width: 1180px; }
 .page-head { display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 24px; gap: 16px; flex-wrap: wrap; }
-.page-head-actions { display: flex; gap: var(--gap-sm); align-items: center; }
+.page-head-actions { display: flex; gap: var(--gap-sm); align-items: center; flex-wrap: wrap; }
+.page-head-actions .select-field { flex: none; min-width: var(--larghezza-selettore-pagina); } /* il valore scelto resta leggibile */
 .page-head h1 { font-family: 'Fraunces', serif; font-weight: 600; font-size: var(--font-size-xl); margin: 0 0 4px; }
 .page-head p { margin: 0; color: var(--ink-soft); font-size: var(--font-size-md); }
-.actions { display: flex; gap: var(--gap-md); align-items: center; }
+.griglia-scorrevole { overflow-x: auto; } /* in finestre strette la tabella scorre, non si taglia */
+.actions { display: flex; gap: var(--gap-md); align-items: center; flex-wrap: wrap; }
 .cliente-row { margin-bottom: 16px; }
 /* Etichette brevi dei pulsanti: sul desktop si legge solo quella estesa. */
 .lbl-breve { display: none; }
@@ -309,7 +346,9 @@ body {
 .cliente-switcher { position: relative; flex: 0 0 260px; }
 .cliente-switcher-bottone { display: flex; width: 100%; box-sizing: border-box; text-align: left; white-space: normal; line-height: 1.25; word-break: break-word; }
 
-.btn { all: unset; cursor: pointer; padding: 9px 16px; border-radius: var(--radius-md); font-size: var(--font-size-base); font-weight: 600; display: inline-flex; align-items: center; gap: var(--gap-sm); transition: transform .1s; }
+.btn { all: unset; cursor: pointer; padding: 9px 16px; border-radius: var(--radius-md); font-size: var(--font-size-base); font-weight: 600; display: inline-flex; align-items: center; gap: var(--gap-sm); justify-content: center; text-align: center; transition: transform .1s; }
+/* Il nome del cliente resta a sinistra anche se `.btn` centra il contenuto. */
+.btn.cliente-switcher-bottone { justify-content: flex-start; text-align: left; }
 .btn:active { transform: scale(.97); }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
 /* `.btn` usa `all: unset` e perde l'anello di focus del browser: lo ridichiariamo per la tastiera. */
@@ -339,7 +378,12 @@ body {
 .card-head h2 { font-size: .78rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 600; margin: 0; }
 .card-body { padding: 20px; }
 
-.summary-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 22px; }
+.summary-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(var(--larghezza-riquadro), 1fr)); gap: 14px; margin-bottom: 22px; } /* i riquadri riempiono la riga e vanno a capo */
+/* Griglie di card: stessa distanza tra colonne, righe e card successive. */
+/* Al massimo due colonne; una sola quando non ci sta la card più larga (tabelle «Fatture da incassare» e versamenti F24). */
+.griglia-card { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(var(--larghezza-card-min), calc(50% - var(--gap-card) / 2))), 1fr)); gap: var(--gap-card); }
+.griglia-card { margin-bottom: var(--gap-card); }
+.griglia-card > .card { margin-bottom: 0; }
 .stat { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 16px 18px; box-shadow: var(--shadow); }
 .stat .label { font-size: var(--font-size-xs); text-transform: uppercase; letter-spacing: .07em; color: var(--muted); font-weight: 600; }
 .stat .value { font-family: 'IBM Plex Mono', monospace; font-size: 1.5rem; font-weight: 600; margin-top: 6px; font-variant-numeric: tabular-nums; }
@@ -363,8 +407,9 @@ input.note { border: 1px solid var(--line); border-radius: var(--radius-sm); pad
 .pill-absence { background: var(--warn-bg); color: var(--warn); }
 
 .riga-campi { display: flex; gap: 20px; }
+.riga-campi > .field { min-width: 0; } /* spazio stretto: il campo si restringe invece di uscire dalla card */
 .sub-cards { display: flex; flex-direction: column; gap: 12px; }
-.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; } /* colonne che si restringono: i campi restano nella card */
 .field { display: flex; flex-direction: column; gap: 6px; }
 .field label { font-size: .76rem; font-weight: 600; color: var(--ink-soft); }
 .field input, .field select, .field textarea { border: 1px solid var(--line); border-radius: var(--radius-md); padding: 9px 11px; font-size: .88rem; background: var(--ground); color: var(--ink); font-family: inherit; }
@@ -376,7 +421,13 @@ input.note { border: 1px solid var(--line); border-radius: var(--radius-sm); pad
 .badge-mono { font-family: 'IBM Plex Mono', monospace; font-size: var(--font-size-xs); background: var(--ground); border: 1px solid var(--line); padding: 3px 8px; border-radius: var(--radius-sm); color: var(--ink-soft); }
 .note-legal { font-size: .78rem; color: var(--ink-soft); line-height: 1.6; background: var(--ground); border-radius: 10px; padding: 14px 16px; border: 1px dashed var(--line); }
 .avviso-duplicato { color: var(--warn-ink); }
-.note-legal a, .main li a { color: var(--accent-text); text-decoration: underline; }
+.note-legal a, .main li a:not(.btn), .main p a:not(.btn) { color: var(--accent-text); text-decoration: underline; }
+.btn-riga, .card-body .btn:is(.btn-ok, .btn-blue, .btn-warn, .btn-ai, .btn-primary):not([role="tab"]) { box-sizing: border-box; min-width: var(--larghezza-pulsante-riga); } /* azioni di riga e di card: stessa larghezza */
+.card-body .actions.selettore-mese > .btn.btn-blue { min-width: 0; } /* frecce e mese: larghi quanto il testo, su una riga */
+/* Più azioni affiancate: tutte larghe uguali; se non ci stanno vanno a capo. */
+.gruppo-pulsanti { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--larghezza-pulsante-gruppo)), var(--larghezza-pulsante-gruppo))); gap: var(--gap-sm); }
+.riga-descrizione { color: var(--muted); font-size: var(--font-size-sm); } /* seconda riga di una voce di card */
+.main a.btn { text-decoration: none; } /* un link con aspetto di pulsante, anche dentro un elenco, non è sottolineato */
 
 /* Checkbox in stile app: usata da tutte le checkbox (class="checkbox-app"). */
 .checkbox-app {
@@ -421,3 +472,15 @@ input.note { border: 1px solid var(--line); border-radius: var(--radius-sm); pad
 p.avviso-riga.avviso-azione { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: var(--gap-md); padding: var(--gap-md); }
 .avviso-azione > span { flex: 1 1 14em; min-width: 0; overflow-wrap: anywhere; }
 .avviso-azione > .btn { flex: none; margin-left: auto; }
+
+/* Riga di esito o motivo subito sotto la barra delle azioni di una pagina. */
+.riga-esito { margin: calc(-1 * var(--gap-md)) 0 calc(var(--gap-md) + var(--gap-sm)); }
+
+/* Titoli dei gruppi del menu laterale; con il menu compresso restano solo le icone. */
+.nav-sezione { display: flex; flex-direction: column; gap: inherit; }
+.nav-gruppo { padding: var(--gap-md) var(--gap-md) 0; font-size: var(--font-size-xs); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; opacity: .6; }
+.sidebar.compresso .nav-gruppo { display: none; }
+/* Variazione 24h del prezzo BTC (card di mercato e card in sidebar). */
+.badge-variazione { font-size: .72rem; font-weight: 700; border-radius: var(--radius-pill); padding: 3px 10px; }
+.badge-variazione.positiva { color: var(--ok); background: var(--ok-bg); }
+.badge-variazione.negativa { color: var(--warn); background: var(--warn-bg); }

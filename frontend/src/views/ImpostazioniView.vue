@@ -2,6 +2,7 @@
 // Wizard di configurazione: fornitore (anagrafica, fiscali, pagamento), PEC.
 // I dati vengono salvati sul backend (config.json) al "Salva".
 import { ref, computed, onMounted } from 'vue';
+import StatoPagina from '../components/common/StatoPagina.vue';
 import { useRoute, useRouter, onBeforeRouteUpdate } from 'vue-router';
 import StepFornitore from '../components/wizard/StepFornitore.vue';
 import StepPec from '../components/wizard/StepPec.vue';
@@ -10,8 +11,9 @@ import StepPercorsoDati from '../components/wizard/StepPercorsoDati.vue';
 import StepPromemoria from '../components/wizard/StepPromemoria.vue';
 import StepGoogleAuth from '../components/wizard/StepGoogleAuth.vue';
 import StepAI from '../components/wizard/StepAI.vue';
+import PassoRegoleFiscali from '../components/wizard/PassoRegoleFiscali.vue';
 import { api } from '../services/api.js';
-import { PASSI_IMPOSTAZIONI, PASSI_AUTOSALVANTI, DESCRIZIONI_PASSI, componentePasso } from '../wizardImpostazioniPassi.js';
+import { PASSI_IMPOSTAZIONI, PASSI_AUTOSALVANTI, DESCRIZIONI_PASSI, componentePasso, indicePasso } from '../wizardImpostazioniPassi.js';
 
 const PASSI = PASSI_IMPOSTAZIONI; // computed: le estensioni possono aggiungere passi in coda
 const route = useRoute();
@@ -19,12 +21,7 @@ const router = useRouter();
 // Il passo attivo vive nella query string (?passo=N) invece che in uno stato locale,
 // così le sotto-voci verticali in AppSidebar possono linkarci direttamente con router-link.
 const passoAttivo = computed({
-  get: () => {
-    // `?passo=` è l'indice, oppure il nome del passo (link nativi, dove l'elenco dei passi dipende dal dispositivo).
-    const q = route.query.passo;
-    const n = /^\d+$/.test(q) ? Number(q) : PASSI.value.indexOf(q);
-    return Number.isInteger(n) && n >= 0 && n < PASSI.value.length ? n : 0;
-  },
+  get: () => indicePasso(route.query.passo),
   set: (n) => router.push({ query: { ...route.query, passo: n } }),
 });
 // Titolo nelle shell compatte: «Passo - Scheda» per i passi che hanno schede interne (scelte dal foglio nativo con `?sub=`).
@@ -40,11 +37,14 @@ const titoloCompatto = computed(() => {
 });
 const config = ref(null);
 const messaggio = ref('');
+const errore = ref('');
 const passoRef = ref(null); // il passo può esporre `salva()` per applicare scelte che non stanno in config.json
 
-onMounted(async () => {
-  config.value = await api.getConfig();
-});
+async function carica() {
+  errore.value = '';
+  try { config.value = await api.getConfig(); } catch (err) { errore.value = err.message; }
+}
+onMounted(carica);
 
 // Restituisce false se il passo ha rinunciato (annullo nel popup) o il salvataggio è fallito: il chiamante non procede.
 async function salva() {
@@ -99,13 +99,15 @@ onBeforeRouteUpdate(async (to, from, next) => {
         <StepPromemoria v-else-if="PASSI[passoAttivo] === 'Promemoria'" v-model="config.reminder" :notifiche="config.notifiche" />
         <StepGoogleAuth v-else-if="PASSI[passoAttivo] === 'Login'" />
         <StepAI v-else-if="PASSI[passoAttivo] === 'AI'" />
+        <PassoRegoleFiscali v-else-if="PASSI[passoAttivo] === 'Regole fiscali'" />
         <component :is="componentePasso(PASSI[passoAttivo])" v-else />
 
         <div v-if="!eAutosalvante(passoAttivo)" style="margin-top:20px;display:flex;justify-content:flex-end;align-items:center;gap:12px">
-          <span class="badge-mono">{{ messaggio }}</span>
+          <span v-if="messaggio" class="badge-mono">{{ messaggio }}</span>
           <button class="btn btn-ok" @click="salva">Salva</button>
         </div>
       </div>
     </div>
   </div>
+<StatoPagina v-else :errore="errore" @riprova="carica" />
 </template>

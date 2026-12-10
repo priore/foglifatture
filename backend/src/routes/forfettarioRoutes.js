@@ -22,6 +22,8 @@ import { lottiConStato, calcolaPlusvalenze, riepilogoAnnuale, anteprimaUscita } 
 import { importaDaFile } from '../services/importFileBtcService.js';
 import { leggiProposte, leggiEtichetteEsterne, arricchisciProposta, ricordaIndirizzo, confermaProposta, scartaProposta, ripristinaProposta, controllaOra } from '../services/importBtcService.js';
 import { prezzoChiusura3112, prezzoChiusuraGiorno, prezzoAlMomento, exchangeSupportati } from '../services/prezzoStoricoBtcService.js';
+import { daFare } from '../services/daFareService.js';
+import { perIniziare } from '../services/perIniziareService.js';
 import { scadenzeBollo } from '../services/bolloTrimestrale.js';
 
 export const forfettarioRoutes = Router();
@@ -120,6 +122,16 @@ forfettarioRoutes.get('/dashboard', async (req, res) => {
 // Fatture emesse non ancora incassate, per il widget "da incassare" in dashboard.
 forfettarioRoutes.get('/fatture-aperte', async (req, res) => {
   res.json(await fattureAperte());
+});
+
+// Azioni in sospeso (mesi da fatturare, invii SDI, incassi, F24, backup): sola lettura.
+forfettarioRoutes.get('/da-fare', async (req, res) => {
+  res.json(await daFare());
+});
+
+// Checklist di avvio (dati, cliente, PEC, backup, prima fattura): sola lettura.
+forfettarioRoutes.get('/per-iniziare', async (req, res) => {
+  res.json(await perIniziare());
 });
 
 // Prossime scadenze fiscali (imposta sostitutiva, INPS) per il regime forfettario: date base

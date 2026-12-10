@@ -183,8 +183,14 @@ let timerBackup = null;
 
 // Backup automatico su disco, stesso pattern del polling ricevute SDI (sdiRicevuteService.js):
 // rilegge la config ad ogni giro così un cambio di impostazioni non richiede riavvio.
+// Esito dell'ultimo backup automatico, solo in memoria (si azzera al riavvio): alimenta «Da fare».
+let esitoUltimoBackup = null;
+let generazioneBackup = 0; // un backup in corso quando si ferma o riconfigura non deve più scrivere l'esito
+export const statoUltimoBackup = () => esitoUltimoBackup;
+
 export function avviaBackupAutomatico(getConfig, minuti) {
   fermaBackupAutomatico();
+  const mia = generazioneBackup;
   const intervalloMs = Math.max(1, minuti) * 60 * 1000;
   timerBackup = setInterval(async () => {
     const config = await getConfig();
@@ -196,14 +202,18 @@ export function avviaBackupAutomatico(getConfig, minuti) {
       await mkdir(cfg.percorsoDestinazione, { recursive: true });
       await writeFile(path.join(cfg.percorsoDestinazione, nomeFile), buffer);
       logger.info(`Backup automatico creato: ${nomeFile}`);
+      if (mia === generazioneBackup) esitoUltimoBackup = { fallito: false };
     } catch (err) {
       logger.error('Errore backup automatico', { errore: err.message });
+      if (mia === generazioneBackup) esitoUltimoBackup = { fallito: true, errore: err.message };
       notifica('Backup fallito', err.message);
     }
   }, intervalloMs);
 }
 
 export function fermaBackupAutomatico() {
+  generazioneBackup += 1;
+  esitoUltimoBackup = null; // disattivato o riconfigurato: un errore passato non resta in «Da fare»
   if (timerBackup) clearInterval(timerBackup);
   timerBackup = null;
 }

@@ -2,7 +2,7 @@
 // (annulla, validazione, inserimento con calendario, cancellazione) e registro Bitcoin.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { avviaUi, scegliData, pulsante } from './ui.js';
+import { avviaUi, scegliData, pulsante, tappa } from './ui.js';
 import { CLI } from '../../backend/src/flussi/datiModello.js';
 
 let ui;
@@ -21,6 +21,7 @@ test('fattura: mese con timesheet → «Genera fattura» crea la fattura con il 
   const { page } = ui;
   const prima = (await fatture()).length;
   await ui.vai(`/fattura?anno=2026&mese=3&cliente=${CLI.btc}`);
+  await tappa(page, 'Emetti');
   await pulsante(page, /Genera fattura n\./).click();
   await page.waitForTimeout(900);
   assert.equal((await fatture()).length, prima + 1);
@@ -31,13 +32,17 @@ test('fattura: mese con timesheet → «Genera fattura» crea la fattura con il 
 test('fattura: download XML FatturaPA e controllo del contenuto', async () => {
   const { page } = ui;
   await ui.vai(`/fattura?anno=2026&mese=3&cliente=${CLI.btc}`);
-  const [download] = await Promise.all([page.waitForEvent('download'), pulsante(page, /Scarica XML FatturaPA/).click()]);
+  await tappa(page, 'Emetti');
+  await pulsante(page, 'Altro').click();
+  await page.getByRole('option', { name: 'Scarica fattura elettronica (XML)' }).click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('.cal-box').getByRole('button', { name: 'OK' }).click()]);
   assert.match(download.suggestedFilename(), /^IT\d{11}_[A-Z0-9]{5}\.xml$/);
 });
 
 test('fattura imprevisto: doppio click rapido su «Genera» non brucia numeri né crea doppioni', async () => {
   const { page } = ui;
   await ui.vai(`/fattura?anno=2026&mese=3&cliente=${CLI.extraUe}`);
+  await tappa(page, 'Emetti');
   await pulsante(page, /Genera fattura n\./).dblclick();
   await page.waitForTimeout(1200);
   const n = await numeriContigui();
@@ -48,6 +53,7 @@ test('fattura imprevisto: rigenerazione di una fattura accettata dallo SDI mostr
   const { page } = ui;
   await ui.vai(`/fattura?anno=2026&mese=1&cliente=${CLI.rivalsa}`);
   const prima = (await ui.amb.api('GET', `/api/invoice/2026/1/${CLI.rivalsa}`)).corpo;
+  await tappa(page, 'Emetti');
   const bottone = pulsante(page, /Rigenera fattura|Genera fattura/);
   if (await bottone.isEnabled()) { await bottone.click(); await page.waitForTimeout(700); }
   assert.deepEqual((await ui.amb.api('GET', `/api/invoice/2026/1/${CLI.rivalsa}`)).corpo, prima);
@@ -58,9 +64,26 @@ test('fattura: importo libero richiede descrizione e importo', async () => {
   await ui.vai(`/fattura?anno=2026&mese=9&cliente=${CLI.it}`);
   await page.getByText('Importo libero').first().click();
   await page.waitForTimeout(300);
+  await tappa(page, 'Emetti');
   const prima = (await fatture()).length;
   assert.equal(await pulsante(page, /Genera fattura n\./).isDisabled(), true, 'senza importo/descrizione non si può emettere');
+  await page.getByText('completa importo e descrizione nella tappa Prepara').waitFor(); // il motivo è visibile
   assert.equal((await fatture()).length, prima);
+});
+
+test('fattura riaperta: saldata → incasso BTC disattivato col motivo; parziale → residuo visibile', async () => {
+  const { page } = ui;
+  await ui.vai(`/fattura?anno=2026&mese=1&cliente=${CLI.it}`);
+  await page.reload();
+  await tappa(page, 'Incassa');
+  await page.getByText('Fattura già saldata: nessun residuo da incassare.').first().waitFor();
+  assert.equal(await pulsante(page, /Registra incasso in BTC/).isDisabled(), true);
+  await ui.vai(`/fattura?anno=2026&mese=2&cliente=${CLI.it}`);
+  await page.reload();
+  await tappa(page, 'Incassa');
+  await page.getByText(/Pagamenti registrati \(residuo /).waitFor();
+  assert.equal(await pulsante(page, /Registra incasso in BTC/).isEnabled(), true);
+  ui.verificaNessunErrore();
 });
 
 // ── F24 ───────────────────────────────────────────────────────
@@ -104,7 +127,7 @@ test('F24: cancellazione di un versamento con ✕', async () => {
   const { page } = ui;
   const prima = (await versamenti()).length;
   await ui.vai('/versamenti-f24');
-  await page.locator('button:has-text("✕")').first().click();
+  await page.getByRole('button', { name: 'Elimina versamento' }).first().click();
   const conferma = page.locator('.cal-box.conferma-box').getByRole('button').first();
   if (await conferma.count()) await conferma.click();
   await page.waitForTimeout(700);
@@ -152,8 +175,29 @@ test('fattura importata a più righe: la scheda non mostra ore e tariffa prese d
   assert.equal(r.stato, 200, r.testo.slice(0, 200));
   assert.equal(r.corpo.oreTotali, null);
   await ui.vai(`/fattura?anno=2026&mese=10&cliente=${r.corpo.clienteId}`);
+  await tappa(page, 'Prepara');
   await page.getByRole('cell', { name: 'Imponibile', exact: true }).first().waitFor();
   const testo = await page.innerText('body');
   assert.doesNotMatch(testo, /Ore totali mensili|Tariffa oraria\s*€|per un totale di [\d.]+ ore/);
+  ui.verificaNessunErrore();
+});
+
+test('fattura: «Invia PEC a SDI» chiede conferma col riepilogo e «Annulla» non invia nulla', async () => {
+  const { page } = ui;
+  await ui.vai(`/fattura?anno=2026&mese=3&cliente=${CLI.btc}`);
+  await tappa(page, 'Emetti');
+  const invii = [];
+  const ascolta = (r) => { if (/\/invia-pec$/.test(r.url()) && r.method() === 'POST') invii.push(r.url()); };
+  page.on('request', ascolta);
+  await pulsante(page, /Invia PEC a SDI/).first().click();
+  const dialogo = page.getByRole('alertdialog', { name: 'Invia allo SDI' });
+  await dialogo.waitFor({ state: 'visible' });
+  const testo = await dialogo.innerText();
+  assert.match(testo, /Fattura n\./);
+  assert.match(testo, /Destinatario: /);
+  await dialogo.getByRole('button', { name: 'Annulla' }).click();
+  await dialogo.waitFor({ state: 'hidden' });
+  assert.equal(invii.length, 0);
+  page.off('request', ascolta);
   ui.verificaNessunErrore();
 });

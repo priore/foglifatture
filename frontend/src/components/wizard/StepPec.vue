@@ -1,6 +1,7 @@
 <script setup>
 import { chiediConferma } from '../../composables/useConferma.js';
 import SelectField from '../common/SelectField.vue';
+import AiutoTermine from '../common/AiutoTermine.vue';
 import { registro } from '../../registroEstensioni.js';
 import { computed, ref, onMounted } from 'vue';
 import { api } from '../../services/api.js';
@@ -33,7 +34,7 @@ const prova = ref(null);
 const provaInCorso = ref(false);
 async function provaConnessione() {
   provaInCorso.value = true;
-  try { prova.value = await api.provaPec(); }
+  try { prova.value = await api.provaPec(props.modelValue); }
   catch (e) { prova.value = { ok: false, passi: [{ id: 'ERR', etichetta: 'Prova', ok: false, errore: e.message }] }; }
   finally { provaInCorso.value = false; }
 }
@@ -57,7 +58,6 @@ async function leggiRisposte() {
 
 <template>
   <div class="card">
-    <div class="card-head ripete-passo"><h2>Configurazione PEC</h2></div>
     <div class="card-body">
   <div class="form-grid">
     <div class="field field-full full">
@@ -68,8 +68,13 @@ async function leggiRisposte() {
       </SelectField>
       <small v-if="gestore?.suggerimentoPassword" class="note-legal">{{ gestore.suggerimentoPassword }}</small>
     </div>
-    <div class="field"><label>Server SMTP PEC</label><input v-model="modelValue.smtpHost" placeholder="smtps.pec-provider.it"></div>
-    <div class="field"><label>Porta SMTP</label><input type="number" v-model.number="modelValue.smtpPort"></div>
+    <details class="field field-full full impostazioni-avanzate" :open="!gestore">
+      <summary>Impostazioni avanzate (server e porte)</summary>
+      <div class="form-grid">
+        <div class="field"><label>Server di invio<AiutoTermine termine="smtp" /></label><input v-model="modelValue.smtpHost" placeholder="smtps.pec-provider.it"></div>
+        <div class="field"><label>Porta di invio</label><input type="number" v-model.number="modelValue.smtpPort"></div>
+      </div>
+    </details>
     <div class="field">
       <label>Casella PEC mittente</label>
       <input autocomplete="off" v-model="modelValue.casellaMittente" :class="{ 'campo-non-valido': !casellaMittenteOk }" placeholder="nome@pec.it">
@@ -83,7 +88,7 @@ async function leggiRisposte() {
     <button type="button" class="btn btn-blue" :disabled="provaInCorso" @click="provaConnessione">
       {{ provaInCorso ? 'Prova in corso…' : 'Prova connessione' }}
     </button>
-    <small class="note-legal">Usa i dati già salvati (salva prima di provare). Non invia nulla.</small>
+    <small class="note-legal">{{ capacita.piattaforma === 'desktop' ? 'Usa i dati che vedi qui, anche se non li hai ancora salvati.' : 'Usa i dati già salvati (salva prima di provare).' }} Non invia nulla.</small>
     <ul v-if="prova" class="lista-prova">
       <li v-for="p in prova.passi" :key="p.id" :class="p.ok ? 'prova-ok' : 'prova-ko'">
         {{ p.ok ? '✓' : '✗' }} {{ p.etichetta }}<span v-if="!p.ok"> — {{ p.errore }}</span>
@@ -124,7 +129,7 @@ async function leggiRisposte() {
   <component :is="registro.postaImpostazioni" v-if="registro.postaImpostazioni" />
 
   <div class="card">
-    <div class="card-head"><h2>Ricezione ricevute SDI (IMAP)</h2></div>
+    <div class="card-head"><h2>Ricezione ricevute SDI</h2></div>
     <div class="card-body">
   <p class="note-legal">
     Stessa casella PEC sopra, usata in sola lettura per scaricare automaticamente ricevute/notifiche
@@ -136,8 +141,13 @@ async function leggiRisposte() {
       <input id="sdi-polling-abilitato" type="checkbox" class="checkbox-app" v-model="sdi.pollingAbilitato">
       <label for="sdi-polling-abilitato" style="margin:0">Controllo ricevute SDI attivo (automatico e ping manuale)</label>
     </div>
-    <div class="field"><label>Server IMAP PEC</label><input v-model="modelValue.imapHost" placeholder="imaps.pec-provider.it" :disabled="!sdi.pollingAbilitato"></div>
-    <div class="field"><label>Porta IMAP</label><input type="number" v-model.number="modelValue.imapPort" :disabled="!sdi.pollingAbilitato"></div>
+    <details class="field field-full full impostazioni-avanzate" :open="!gestore">
+      <summary>Impostazioni avanzate (server e porte)</summary>
+      <div class="form-grid">
+        <div class="field"><label>Server di ricezione<AiutoTermine termine="imap" /></label><input v-model="modelValue.imapHost" placeholder="imaps.pec-provider.it" :disabled="!sdi.pollingAbilitato"></div>
+        <div class="field"><label>Porta di ricezione</label><input type="number" v-model.number="modelValue.imapPort" :disabled="!sdi.pollingAbilitato"></div>
+      </div>
+    </details>
     <div v-if="capacita.cartellaLibera" class="field field-full full">
       <label>Cartella archivio locale (es. una cartella dentro Dropbox)</label>
       <input v-model="sdi.percorsoArchivio" placeholder="/Users/tuonome/Dropbox/Fatture/SDI" :disabled="!sdi.pollingAbilitato">
@@ -155,6 +165,7 @@ async function leggiRisposte() {
 
 <style scoped>
 .lista-prova { list-style: none; padding: 0; margin: 8px 0 0; }
+.impostazioni-avanzate summary { cursor: pointer; color: var(--muted); font-size: var(--font-size-sm); }
 .prova-ok { color: var(--ok); }
 .prova-ko { color: var(--warn); }
 </style>

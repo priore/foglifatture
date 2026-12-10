@@ -145,9 +145,16 @@ async function tutteLeFatture() {
   return [...fatture.filter(Boolean), ...note].sort((a, b) => progressivoDi(a) - progressivoDi(b));
 }
 
+// Elenco leggero per la ricerca globale: identifica ogni documento (fattura o nota di credito) senza importi né dati sensibili.
+export async function elencoDocumentiRicerca() {
+  return (await tutteLeFatture())
+    .map((d) => ({ anno: Number(d.anno), mese: Number(d.mese), clienteId: d.clienteId, numero: d.numero == null ? '' : String(d.numero), nota: Boolean(d.nota) }))
+    .filter((d) => d.numero && Number.isFinite(d.anno) && Number.isFinite(d.mese) && d.mese >= 1 && d.mese <= 12 && d.clienteId);
+}
+
 // Numeri già usati (fatture e note di credito): l'emissione si blocca se la sequenza ne ha di duplicati.
 export async function numeriInUso() {
-  return new Set((await tutteLeFatture()).map((d) => chiaveNumero(d.numero)));
+  return (await tutteLeFatture()).map((d) => ({ chiave: chiaveNumero(d.numero), numero: d.numero, anno: Number(d.anno), mese: Number(d.mese), clienteId: d.clienteId, nota: Boolean(d.nota) }));
 }
 
 // ProgressivoInvio SDI: a differenza del numero fattura (che identifica il documento

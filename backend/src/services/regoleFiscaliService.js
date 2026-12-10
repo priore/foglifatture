@@ -53,8 +53,25 @@ export function validaPacchetto(pacchetto) {
 // Restituisce le regole attive per anno.
 // Se non confermate: usa l'ultimo anno ≤ anno con aggiornate:false + banner.
 export async function regoleAnno(anno) {
-  const regole = await regoleAnnoGrezze(anno);
+  const grezze = await regoleAnnoGrezze(anno);
+  // Solo il pacchetto incluso nel codice (uno scaricato non vale finché non è confermato) e solo se non è
+  // più vecchio delle regole in uso.
+  const incluso = await leggiPacchettoIncluso(grezze.anno);
+  const regole = conFontiAggiornate(grezze, (incluso?.verificatoIl ?? '') >= (grezze.verificatoIl ?? '') ? incluso : null);
   return { ...regole, ...statoProvvisorie(regole), cripto: regole.cripto ?? null }; // cripto null: anno senza sezione cripto, nessun calcolo
+}
+
+// Le regole confermate conservano i propri valori; le fonti vengono dal pacchetto incluso, perché un cambio
+// di sole fonti non chiede una nuova conferma. Una voce con valore diverso da quello confermato tiene la sua fonte.
+function conFontiAggiornate(regole, pacchetto) {
+  if (!pacchetto) return regole;
+  const risultato = { ...regole };
+  for (const [k, v] of Object.entries(regole)) {
+    if (k !== 'fonti' && v && typeof v === 'object' && !Array.isArray(v)) risultato[k] = conFontiAggiornate(v, pacchetto[k]);
+  }
+  const nuove = Object.entries(pacchetto.fonti ?? {}).filter(([k]) => confrontaOggetti('', { v: regole[k] }, { v: pacchetto[k] }).length === 0);
+  if (nuove.length) risultato.fonti = { ...regole.fonti, ...Object.fromEntries(nuove) };
+  return risultato;
 }
 
 // ponytail: soglia fissa 12 mesi, configurabile solo se serve

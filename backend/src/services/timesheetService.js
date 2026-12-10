@@ -1,5 +1,6 @@
 // Gestione del timesheet mensile: creazione griglia giorni, salvataggio, lettura.
 import { readJson, writeJson, listKeys } from '../lib/jsonStore.js';
+import { creaCoda } from '../lib/coda.js';
 import { verificaChiaveMese } from '../lib/parametriPercorso.js';
 import { calcolaOreGiorno, calcolaTotaleMensile, contaGiorniPerStato } from './timeCalculator.js';
 
@@ -41,18 +42,29 @@ function generaGrigliaVuota(anno, mese) {
   return giorni;
 }
 
+// Una sola lettura-modifica-scrittura di un timesheet alla volta nel processo: il confronto della revisione e la
+// scrittura non si intrecciano con un altro salvataggio.
+const inSerie = creaCoda();
+
 export async function getTimesheet(anno, mese, clienteId) {
   verificaChiaveMese(anno, mese, clienteId);
   const esistente = await readJson(percorsoFile(anno, mese, clienteId), null);
-  if (esistente) return esistente;
-  return { anno, mese, clienteId, giorni: generaGrigliaVuota(anno, mese) };
+  if (esistente) return { ...esistente, rev: esistente.rev ?? 0 };
+  return { anno, mese, clienteId, giorni: generaGrigliaVuota(anno, mese), rev: 0 };
 }
 
-export async function saveTimesheet(anno, mese, clienteId, giorni) {
+// `revAttesa` assente (import, Siri, app non aggiornate): si scrive sempre. Presente e diversa da quella su disco:
+// non si scrive nulla e si restituisce il timesheet attuale (null se il file non c'è).
+export async function saveTimesheet(anno, mese, clienteId, giorni, revAttesa) {
   verificaChiaveMese(anno, mese, clienteId);
-  const timesheet = { anno, mese, clienteId, giorni };
-  await writeJson(percorsoFile(anno, mese, clienteId), timesheet);
-  return timesheet;
+  return inSerie(async () => {
+    const esistente = await readJson(percorsoFile(anno, mese, clienteId), null);
+    const rev = esistente?.rev ?? 0;
+    if (revAttesa !== undefined && revAttesa !== rev) return { conflitto: true, attuale: esistente };
+    const timesheet = { ...esistente, anno, mese, clienteId, giorni, rev: rev + 1 };
+    await writeJson(percorsoFile(anno, mese, clienteId), timesheet);
+    return timesheet;
+  });
 }
 
 // Riepilogo mensile: totale ore, formattazione, conteggio giorni per stato.

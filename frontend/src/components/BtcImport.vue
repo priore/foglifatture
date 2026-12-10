@@ -4,7 +4,7 @@ import { chiediConferma } from '../composables/useConferma.js';
 import SelectField from './common/SelectField.vue';
 import ModuloPopup from './common/ModuloPopup.vue';
 // Import BTC (FP-014): proposte da polling blockchain e da file,
-// da confermare (con il controvalore EUR) o scartare. Stato del polling e import da file. Tab Bitcoin.
+// da confermare (con il controvalore EUR) o scartare. Stato del polling e import da file. Pagina Bitcoin.
 import { ref, computed, onMounted } from 'vue';
 import { api } from '../services/api.js';
 import FileDrop from './common/FileDrop.vue';

@@ -1,15 +1,19 @@
 <script setup>
 import { ref, onMounted } from 'vue';
+import StatoPagina from '../components/common/StatoPagina.vue';
 import StepClienti from '../components/wizard/StepClienti.vue';
 import { api } from '../services/api.js';
 import { aggiornaGestioniClienti } from '../composables/useClienteAttivo.js';
 
 const config = ref(null);
 const messaggio = ref('');
+const errore = ref('');
 
-onMounted(async () => {
-  config.value = await api.getConfig();
-});
+async function carica() {
+  errore.value = '';
+  try { config.value = await api.getConfig(); } catch (err) { errore.value = err.message; }
+}
+onMounted(carica);
 
 async function salva() {
   messaggio.value = 'Salvataggio…';
@@ -40,4 +44,5 @@ async function salva() {
       </div>
     </div>
   </div>
+<StatoPagina v-else :errore="errore" @riprova="carica" />
 </template>

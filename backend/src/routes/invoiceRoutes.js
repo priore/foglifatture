@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { validaParametriChiave } from '../lib/parametriPercorso.js';
 import { getConfig } from '../services/configService.js';
 import { getTimesheet, calcolaRiepilogo } from '../services/timesheetService.js';
-import { calcolaCompenso, calcolaBollo, getInvoice, saveInvoice, prossimoNumeroFattura, prossimoNumeroInSequenza, prossimoProgressivoInvio, verificaIntegritaNumerazione, verificaSequenzaPerEmissione, listMesiFatturati, impostaScadenzaPagamento, arricchisciStatoPagamento } from '../services/invoiceService.js';
+import { calcolaCompenso, calcolaBollo, getInvoice, saveInvoice, prossimoNumeroFattura, prossimoNumeroInSequenza, prossimoProgressivoInvio, verificaIntegritaNumerazione, verificaSequenzaPerEmissione, listMesiFatturati, elencoDocumentiRicerca, impostaScadenzaPagamento, arricchisciStatoPagamento } from '../services/invoiceService.js';
 import { registraNumero } from '../services/numerazioneService.js';
 import { previsioneSoglia, tutteLeFattureRisolte, ricaviAnnoCassa } from '../services/forfettarioService.js';
 import { regoleAnno } from '../services/regoleFiscaliService.js';
@@ -21,6 +21,10 @@ validaParametriChiave(invoiceRoutes);
 invoiceRoutes.get('/sequenza', async (req, res) => {
   const sequenza = await verificaSequenzaPerEmissione();
   res.json({ ok: sequenza.ok, errore: sequenza.errore ?? null, anomalie: sequenza.scan });
+});
+
+invoiceRoutes.get('/elenco', async (req, res) => {
+  res.json(await elencoDocumentiRicerca());
 });
 
 invoiceRoutes.get('/', async (req, res) => {
@@ -109,7 +113,7 @@ invoiceRoutes.get('/:anno/:mese/:clienteId', async (req, res) => {
   const { anno, mese, clienteId } = req.params;
   const invoice = await getInvoice(Number(anno), Number(mese), clienteId);
   if (!invoice) return res.status(404).json({ errore: 'Fattura non ancora generata per questo mese' });
-  res.json(invoice);
+  res.json(arricchisciStatoPagamento(invoice));
 });
 
 // Termine di pagamento pattuito col cliente: sempre modificabile, anche a fattura già
@@ -118,7 +122,7 @@ invoiceRoutes.patch('/:anno/:mese/:clienteId/scadenza-pagamento', async (req, re
   const { anno, mese, clienteId } = req.params;
   try {
     const invoice = await impostaScadenzaPagamento(Number(anno), Number(mese), clienteId, req.body.dataScadenzaPagamento);
-    res.json(invoice);
+    res.json(arricchisciStatoPagamento(invoice));
   } catch (err) {
     res.status(404).json({ errore: err.message });
   }
@@ -144,6 +148,10 @@ invoiceRoutes.post('/:anno/:mese/:clienteId/genera', inCoda(async (req, res) => 
   if (!cliente) return clienteNonTrovato(res);
   // Prima della numerazione: una fattura che non potrà mai partire non deve consumare un numero.
   if (eUfficioPA(cliente)) return res.status(422).json({ errore: ERRORE_CLIENTE_PA });
+  // Disattivato: si rigenera una fattura esistente, non se ne crea una nuova.
+  if (cliente.attivo === false && !(await getInvoice(Number(anno), Number(mese), clienteId))) {
+    return res.status(409).json({ errore: 'Cliente disattivato: riattivalo in Clienti per creare una fattura nuova' });
+  }
 
   const manuale = req.body.importo != null;
   let compenso, oreTotali, tariffaOraria, descrizioneDefault;
@@ -269,7 +277,8 @@ invoiceRoutes.post('/:anno/:mese/:clienteId/genera', inCoda(async (req, res) => 
     ...compenso,
     invii: esistente?.invii ?? [],
     dataPagamento: esistente?.dataPagamento ?? null,
-    pagamenti: esistente?.pagamenti ?? [],
+    // Vecchio formato (solo `dataPagamento`): migrato qui, un `[]` perderebbe l'incasso.
+    pagamenti: arricchisciStatoPagamento(esistente)?.pagamenti ?? [],
     dataScadenzaPagamento: esistente?.dataScadenzaPagamento ?? null,
     rate,
     // Congelati al momento della generazione, come oreTotali/tariffaOraria: la clausola
@@ -319,7 +328,7 @@ invoiceRoutes.post('/:anno/:mese/:clienteId/genera', inCoda(async (req, res) => 
     }
   }
   await saveInvoice(Number(anno), Number(mese), clienteId, invoice);
-  res.json(invoice);
+  res.json(arricchisciStatoPagamento(invoice));
 }));
 
 // Progressivo dell'ultimo tentativo di invio, o del prossimo mai ancora fatto (fattura
@@ -421,7 +430,7 @@ invoiceRoutes.post('/:anno/:mese/:clienteId/nota-credito', async (req, res) => {
     return res.status(409).json({ errore: 'La nota di credito si emette solo per una fattura accettata dallo SDI: finché non lo è, rigenera la fattura.' });
   }
   try {
-    res.json(await emettiNotaCredito(Number(anno), Number(mese), clienteId, req.body));
+    res.json(arricchisciStatoPagamento(await emettiNotaCredito(Number(anno), Number(mese), clienteId, req.body)));
   } catch (err) {
     res.status(400).json({ errore: err.message });
   }

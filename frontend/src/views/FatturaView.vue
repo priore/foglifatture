@@ -1,15 +1,21 @@
 <script setup>
 import { annoSelezionato } from '../composables/useAnnoSelezionato.js';
-import { chiediConferma } from '../composables/useConferma.js';
+import { meseSelezionato } from '../composables/useMeseSelezionato.js';
+import { descriviStatoSdi, tappaPerStato, ricevutaAttuale, TIPI_ACCETTAZIONE_SDI } from '../composables/useStatoSdi.js';
+import TabbarPassi from '../components/common/TabbarPassi.vue';
+import ListaPopup from '../components/common/ListaPopup.vue';
+import { chiediConferma, avvisa } from '../composables/useConferma.js';
+import AiutoTermine from '../components/common/AiutoTermine.vue';
 import SelectField from '../components/common/SelectField.vue';
 import DateField from '../components/common/DateField.vue';
 import ModuloPopup from '../components/common/ModuloPopup.vue';
-// Schermata Fattura Pro-Forma: calcolo automatico da timesheet, generazione XML FatturaPA,
+// Schermata Fatture: calcolo automatico da timesheet, generazione XML FatturaPA,
 // invio PEC. Il calcolo compenso è ricavato dal backend (unica fonte di verità sui totali).
 import { ref, computed, watch, onMounted } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { clienteAttivoId } from '../composables/useClienteAttivo.js';
 import MonthSwitcher from '../components/common/MonthSwitcher.vue';
+import StatoPagina from '../components/common/StatoPagina.vue';
 import ClienteSwitcher from '../components/common/ClienteSwitcher.vue';
 import TemplateStampa from '../components/common/TemplateStampa.vue';
 import { api } from '../services/api.js';
@@ -22,12 +28,16 @@ import { preparaDatiFattura, pagamentoDaConfig } from '../composables/useTemplat
 import { formattaEuro } from '../composables/useFormati.js';
 import { daRimborsareNota as calcolaDaRimborsareNota, anteprimaManuale, indirizzoBech32NonValido } from '../composables/useCalcoliFattura.js';
 
-const oggi = new Date();
 // Una vista di dettaglio (shell compatta) arriva con mese e cliente nel percorso; senza, vale il mese corrente.
-const query = useRoute().query;
-if (Number(query.anno)) annoSelezionato.value = Number(query.anno);
+const route = useRoute();
+const router = useRouter();
+const query = route.query;
+// Dal percorso entrano solo valori sensati: mese e anno finiscono nei selettori condivisi con le altre viste.
+const interoIn = (v, min, max) => (Number.isInteger(Number(v)) && Number(v) >= min && Number(v) <= max ? Number(v) : null);
+if (interoIn(query.anno, 1900, 2200)) annoSelezionato.value = Number(query.anno);
 const anno = annoSelezionato;
-const mese = ref(Number(query.mese) || oggi.getMonth() + 1);
+if (interoIn(query.mese, 1, 12)) meseSelezionato.value = Number(query.mese);
+const mese = meseSelezionato;
 const config = ref(null);
 const valuteLista = ref([]);
 const clienteId = ref(null);
@@ -67,7 +77,16 @@ function dataDefault() {
 }
 
 const clientiAttivi = computed(() => config.value?.clienti.filter(c => c.attivo) ?? []);
-const clienteCorrente = computed(() => clientiAttivi.value.find(c => c.id === clienteId.value) ?? null);
+// In Fatture restano apribili anche i disattivati che hanno documenti: per incassi, scarti e note di credito.
+const documenti = ref([]); // null: elenco non leggibile, i disattivati restano tutti visibili
+const clientiVisibili = computed(() => [
+  ...clientiAttivi.value,
+  ...(config.value?.clienti.filter(c => !c.attivo && (documenti.value?.some(d => d.clienteId === c.id) ?? true)) ?? []),
+]);
+const vociClienti = computed(() => clientiVisibili.value.map(c => (c.attivo ? c : { ...c, denominazione: `${c.denominazione || 'Cliente senza nome'} (disattivato)` })));
+const clienteCorrente = computed(() => clientiVisibili.value.find(c => c.id === clienteId.value) ?? null);
+// Nessuna fattura nuova a un cliente disattivato: si lavora solo su quelle esistenti.
+const nuovaBloccata = computed(() => clienteCorrente.value != null && !clienteCorrente.value.attivo && !fatturaGenerata.value);
 const soloFatture = computed(() => clienteCorrente.value?.gestione === 'fatture');
 // Cliente "solo fatture": nessun calcolo da timesheet, importo sempre libero.
 watch(soloFatture, (v) => { if (v) modoManuale.value = true; }, { immediate: true });
@@ -133,10 +152,29 @@ function duplicaIn({ anno: a, mese: m, clienteId: c, importo, descrizione }) {
   clienteId.value = c;
 }
 
-async function caricaAnteprima() {
+let ultimaRichiesta = 0;
+const erroreCaricamento = ref('');
+async function caricaAnteprima({ azzera = false } = {}) {
   if (!clienteId.value) return;
-  anteprima.value = await api.anteprimaFattura(anno.value, mese.value, clienteId.value);
-  fatturaGenerata.value = await api.getFattura(anno.value, mese.value, clienteId.value);
+  const mia = ++ultimaRichiesta; // con cambi rapidi di mese o cliente conta solo l'ultima risposta
+  // Il documento del mese precedente non resta in pagina mentre carica quello nuovo: il riepilogo di invio e i pulsanti
+  // si riferiscono sempre ai valori attuali di anno, mese e cliente.
+  // (Solo al cambio di mese o cliente: dopo un'azione sullo stesso documento il ricaricamento non lo svuota.)
+  if (azzera) { fatturaGenerata.value = null; ricevuteSdi.value = []; anteprima.value = null; }
+  erroreCaricamento.value = '';
+  let anteprimaNuova; let fatturaNuova;
+  try {
+    [anteprimaNuova, fatturaNuova] = await Promise.all([
+      api.anteprimaFattura(anno.value, mese.value, clienteId.value),
+      api.getFattura(anno.value, mese.value, clienteId.value),
+    ]);
+  } catch (err) {
+    if (mia === ultimaRichiesta) { anteprima.value = null; fatturaGenerata.value = null; ricevuteSdi.value = []; erroreCaricamento.value = err?.message || 'Caricamento non riuscito.'; }
+    return;
+  }
+  if (mia !== ultimaRichiesta) return;
+  anteprima.value = anteprimaNuova;
+  fatturaGenerata.value = fatturaNuova;
   dataFattura.value = fatturaGenerata.value?.data ?? dataDefault();
   rate.value = fatturaGenerata.value?.rate ?? null;
   rateToccate.value = false;
@@ -155,10 +193,15 @@ async function caricaAnteprima() {
   copiaInArrivo = null;
   dataScadenzaPagamento.value = fatturaGenerata.value?.dataScadenzaPagamento ?? '';
   await caricaRicevuteSdi();
+  if (mia !== ultimaRichiesta) return;
+  // La tappa scelta dall'utente mentre la pagina carica non si sovrascrive.
+  if (tappaDaAssegnare.value) { tappa.value = tappaPerStato(fatturaGenerata.value, ricevuteSdi.value); tappaDaAssegnare.value = false; }
 }
 
 async function caricaRicevuteSdi() {
-  ricevuteSdi.value = fatturaGenerata.value ? await api.ricevuteSdiFattura(anno.value, mese.value, clienteId.value) : [];
+  const mia = ultimaRichiesta; // una risposta arrivata dopo un cambio di mese o cliente non va mescolata alla fattura nuova
+  const ricevute = fatturaGenerata.value ? await api.ricevuteSdiFattura(anno.value, mese.value, clienteId.value) : [];
+  if (mia === ultimaRichiesta) ricevuteSdi.value = ricevute;
 }
 
 async function aggiornaMeseMinimo() {
@@ -430,19 +473,48 @@ async function scaricaXml() {
 // L'ultima ricevuta (ricevuteSdi è ordinata più recente prima) è una notifica di
 // scarto: un nuovo invio è un vero REinvio, non il primo. Chiede conferma esplicita
 // perché consuma comunque un nuovo ProgressivoInvio SDI.
-const ultimoScarto = computed(() => ricevuteSdi.value[0]?.tipo === 'NS' ? ricevuteSdi.value[0] : null);
+const ultimoScarto = computed(() => { const r = ricevutaAttuale(fatturaGenerata.value, ricevuteSdi.value); return r?.tipo === 'NS' ? r : null; });
 
 // Fattura accettata dallo SDI: emessa e non più modificabile per legge (Circolare
 // Agenzia Entrate 13/E/2018). Stesso criterio del backend in invoiceRoutes.js.
-const TIPI_ACCETTAZIONE_SDI = new Set(['RC', 'DT', 'EC']);
 const fatturaAccettataSdi = computed(() =>
   fatturaGenerata.value?.importataDaStorico || TIPI_ACCETTAZIONE_SDI.has(ricevuteSdi.value[0]?.tipo)
 );
 
+// Riepilogo mostrato prima di ogni invio allo SDI: l'invio è un atto fiscale e non si ritira.
+// Dati del documento che parte davvero (fattura o nota di credito), non dell'anteprima.
+function riepilogoInvioSdi(f, notaCredito = false) {
+  const doc = notaCredito ? f?.notaCredito : f;
+  if (!doc) { avvisa('Documento non disponibile: ricarica la pagina e riprova.', { titolo: 'Invio non possibile' }); return null; }
+  const importo = Number.isFinite(doc.nettoAPagare) ? formattaEuro(doc.nettoAPagare) : 'non disponibile';
+  const numero = doc.numero ?? 'non disponibile';
+  const data = doc.data ?? 'non disponibile';
+  const destinatario = config.value?.pec?.destinatarioSdi || 'indirizzo SDI predefinito';
+  return `${notaCredito ? 'Nota di credito' : 'Fattura'} n. ${numero}\nCliente: ${clienteCorrente.value?.denominazione || '—'}\nImporto: ${importo}\nData: ${data}\nDestinatario: ${destinatario}`;
+}
+let inConfermaInvio = false;
+
 async function inviaPec() {
-  if (ultimoScarto.value) {
-    const motivo = ultimoScarto.value.errori?.[0]?.descrizione ?? 'motivo non disponibile';
-    if (!(await chiediConferma(`La fattura è stata scartata da SDI (${motivo}).\n\nReinviare con un nuovo progressivo di trasmissione?`, { titolo: 'Fattura scartata', ok: 'Reinvia' }))) return;
+  if (inConfermaInvio || inviandoPec.value) return;
+  inConfermaInvio = true;
+  try {
+    if (ultimoScarto.value) {
+      const motivo = ultimoScarto.value.errori?.[0]?.descrizione ?? 'motivo non disponibile';
+      if (!(await chiediConferma(`La fattura è stata scartata da SDI (${motivo}).\n\nReinviare con un nuovo numero di invio?`, { titolo: 'Fattura scartata', ok: 'Reinvia' }))) return;
+    }
+    // Già inviata: un secondo invio non parte mai in silenzio (l'accettata ha il pulsante disattivato).
+    if (fatturaGenerata.value?.invii?.length && !ultimoScarto.value) {
+      const mancata = ricevutaAttuale(fatturaGenerata.value, ricevuteSdi.value)?.tipo === 'MC';
+      const testo = mancata
+        ? 'Lo SDI non è riuscito a recapitare la fattura, ma per lo SDI è comunque emessa e il cliente la trova nel suo cassetto fiscale: avvisalo. Un nuovo invio con lo stesso numero verrebbe scartato come duplicato e consumerebbe un altro progressivo di trasmissione.\n\nInviarla comunque?'
+        : 'Questa fattura risulta già inviata allo SDI e aspetta ancora l\'esito.\n\nInviarla di nuovo?';
+      if (!(await chiediConferma(testo, { titolo: 'Fattura già inviata', ok: 'Invia di nuovo' }))) return;
+    }
+    const riepilogo = riepilogoInvioSdi(fatturaGenerata.value);
+    if (!riepilogo) return;
+    if (!(await chiediConferma(`${riepilogo}\n\nL'invio non si può annullare.`, { titolo: 'Invia allo SDI', ok: 'Invia' }))) return;
+  } finally {
+    inConfermaInvio = false;
   }
   inviandoPec.value = true;
   esitoPec.value = '';
@@ -475,6 +547,15 @@ async function emettiNotaCredito() {
 }
 
 async function inviaPecNotaCredito() {
+  if (inConfermaInvio || lavorandoNota.value) return;
+  inConfermaInvio = true;
+  try {
+    const riepilogo = riepilogoInvioSdi(fatturaGenerata.value, true);
+    if (!riepilogo) return;
+    if (!(await chiediConferma(`${riepilogo}\n\nL'invio non si può annullare.`, { titolo: 'Invia allo SDI', ok: 'Invia' }))) return;
+  } finally {
+    inConfermaInvio = false;
+  }
   lavorandoNota.value = true;
   esitoNota.value = '';
   try {
@@ -489,12 +570,14 @@ async function inviaPecNotaCredito() {
 }
 
 function inizializzaClienteId() {
-  const salvato = query.cliente || localStorage.getItem('clienteAttivoId');
-  clienteId.value = clientiAttivi.value.some(c => c.id === salvato)
-    ? salvato
-    : clientiAttivi.value[0]?.id ?? null;
+  const daIndirizzo = clientiVisibili.value.find(c => c.id === route.query.cliente)?.id;
+  const salvato = clientiAttivi.value.find(c => c.id === localStorage.getItem('clienteAttivoId'))?.id;
+  clienteId.value = daIndirizzo ?? salvato ?? clientiAttivi.value[0]?.id ?? clientiVisibili.value[0]?.id ?? null;
 }
-watch(clienteId, (id) => { if (id) { localStorage.setItem('clienteAttivoId', id); clienteAttivoId.value = id; } });
+// Cliente su cui si lavora: serve per tornarci da un disattivato aperto per consultazione.
+const clienteDiLavoro = () => clientiAttivi.value.find(c => c.id === localStorage.getItem('clienteAttivoId'))?.id ?? clientiAttivi.value[0]?.id;
+// Un disattivato aperto per consultazione non diventa il cliente di lavoro delle altre pagine.
+watch(clienteId, (id) => { if (clientiAttivi.value.some(c => c.id === id)) { localStorage.setItem('clienteAttivoId', id); clienteAttivoId.value = id; } });
 
 // Previsione soglia in modo manuale: aggiorna con debounce 400ms quando cambia l'importo.
 watch(importoManuale, (val) => {
@@ -553,28 +636,83 @@ async function inviaEmail() {
   }
 }
 
-watch([anno, mese, clienteId], caricaAnteprima);
+// Le tre tappe della fattura. All'apertura di un mese si parte da quella giusta per lo stato della fattura;
+// dopo un'azione (genera, invia) si resta dove si è.
+const TAPPE = ['1 · Prepara', '2 · Emetti', '3 · Incassa'];
+const tappa = ref(0);
+const tappaDaAssegnare = ref(true);
+// Ogni cambio di tappa fatto dall'utente (barra o pulsanti) vale più dell'assegnazione automatica a fine caricamento.
+function vaiATappa(n) { tappa.value = n; tappaDaAssegnare.value = false; }
+
+const statoSdi = computed(() => descriviStatoSdi(fatturaGenerata.value, ricevuteSdi.value));
+
+// Menu «Altro»: azioni secondarie sulla fattura.
+const altroAperto = ref(false);
+const vociAltro = computed(() => [
+  { value: 'xml', label: fatturaGenerata.value ? 'Scarica fattura elettronica (XML)' : 'Scarica fattura elettronica (genera prima la fattura)', disabled: !fatturaGenerata.value },
+  { value: 'pdf', label: 'Scarica PDF' },
+]);
+function eseguiAltro(voce) {
+  altroAperto.value = false;
+  if (voce === 'xml') scaricaXml();
+  else if (voce === 'pdf') esporta();
+}
+
+watch([anno, mese, clienteId], () => {
+  tappaDaAssegnare.value = true;
+  // Un indirizzo con mese o cliente segue i selettori: altrimenti ripeterlo (ricerca, link) non farebbe nulla.
+  const q = route.query;
+  if (route.path === '/fattura' && clienteId.value && (q.anno || q.mese || q.cliente)
+    && (Number(q.anno) !== anno.value || Number(q.mese) !== mese.value || q.cliente !== clienteId.value)) {
+    router.replace({ path: '/fattura', query: { anno: anno.value, mese: mese.value, cliente: clienteId.value } });
+  }
+  return caricaAnteprima({ azzera: true });
+});
+// Già su Fatture e arriva un altro indirizzo (ricerca globale, link): la vista è la stessa istanza, si riallinea a mese e cliente.
+watch(() => route.fullPath, () => {
+  if (route.path !== '/fattura') return;
+  const q = route.query;
+  // Cliente sconosciuto, o disattivato senza documenti: nessun cambio (né di mese né di cliente); l'indirizzo torna al documento attuale e si avvisa.
+  // Configurazione non ancora caricata: mese e anno si applicano subito, il cliente lo legge `inizializzaClienteId`.
+  const pronti = Boolean(config.value);
+  if (pronti && q.cliente && !clientiVisibili.value.some((c) => c.id === q.cliente)) {
+    router.replace({ path: '/fattura', query: { anno: anno.value, mese: mese.value, cliente: clienteId.value || undefined } });
+    avvisa('Il cliente di quel documento non è attivo: riattivalo in Clienti per aprirlo.', { titolo: 'Cliente non disponibile' });
+    return;
+  }
+  if (interoIn(q.anno, 1900, 2200)) annoSelezionato.value = Number(q.anno);
+  if (interoIn(q.mese, 1, 12)) meseSelezionato.value = Number(q.mese);
+  if (pronti && q.cliente) clienteId.value = q.cliente;
+  else if (clienteCorrente.value && !clienteCorrente.value.attivo) clienteId.value = clienteDiLavoro() ?? clienteId.value;
+});
 // Numeri mancanti nella sequenza: avviso in pagina, non blocca l'emissione.
 const numeriMancanti = ref([]);
 async function caricaSequenza() {
   numeriMancanti.value = (await api.sequenzaFatture().catch(() => null))?.anomalie?.buchi ?? [];
 }
 
-onMounted(async () => {
-  caricaSequenza();
-  [config.value, valuteLista.value] = await Promise.all([api.getConfig(), api.valuteSupportate()]);
+async function caricaPagina() {
+  erroreCaricamento.value = '';
+  try {
+    [config.value, valuteLista.value, documenti.value] = await Promise.all([api.getConfig(), api.valuteSupportate(), api.elencoDocumenti().catch(() => null)]);
+  } catch (err) {
+    erroreCaricamento.value = err?.message || 'Caricamento non riuscito.';
+    return;
+  }
   caricaQuota(new Date().getFullYear());
   inizializzaClienteId();
   await caricaAnteprima();
   await aggiornaMeseMinimo();
-});
+}
+
+onMounted(() => { caricaSequenza(); return caricaPagina(); });
 </script>
 
 <template>
   <div>
     <div class="page-head">
       <div>
-        <h1>Fattura Pro-Forma</h1>
+        <h1>Fatture</h1>
         <p>{{ modoManuale ? 'Importo e dicitura liberi' : 'Generata da Timesheet · Tariffa oraria configurabile in Impostazioni' }}</p>
       </div>
     </div>
@@ -582,26 +720,35 @@ onMounted(async () => {
       Nella numerazione {{ numeriMancanti.length === 1 ? 'manca il numero' : 'mancano i numeri' }} {{ numeriMancanti.join(', ') }}.
       Verifica che non sia una fattura non ancora sincronizzata da un altro dispositivo.
     </p>
-    <div class="cliente-row" v-if="clientiAttivi.length">
-      <ClienteSwitcher v-model="clienteId" :clienti="clientiAttivi" />
+    <div class="cliente-row" v-if="clientiVisibili.length">
+      <ClienteSwitcher v-model="clienteId" :clienti="vociClienti" />
     </div>
     <div class="actions fattura-azioni" style="margin-bottom:16px">
       <MonthSwitcher v-model:anno="anno" v-model:mese="mese" :mese-minimo="meseMinimo" />
     </div>
 
-    <div class="two-col" style="display:grid;grid-template-columns:340px 1fr;gap:24px;align-items:start" v-if="anteprima && config && clienteCorrente">
+    <StatoPagina v-if="erroreCaricamento || !config || (clienteCorrente && !anteprima)" :errore="erroreCaricamento" @riprova="config ? caricaAnteprima({ azzera: true }) : caricaPagina()" />
+    <StatoPagina v-else-if="!clienteCorrente" vuoto="Non c'è ancora nessun cliente attivo a cui intestare la fattura." azione="Aggiungi il primo cliente" verso="/clienti" />
+    <div class="two-col fattura-colonne" v-if="anteprima && config && clienteCorrente">
       <div>
+        <TabbarPassi :passi="TAPPE" :model-value="tappa" @update:model-value="vaiATappa" />
+        <p class="stato-sdi" data-stato-sdi>
+          <strong>Stato SDI:</strong> {{ statoSdi }}
+          <button v-if="ultimoScarto" type="button" class="btn btn-blue" :disabled="tappa === 1" @click="vaiATappa(1)">Correggi e reinvia</button>
+          <small v-if="ultimoScarto && tappa === 1" class="note-legal">Sei già in Emetti: rigenera la fattura e reinvia da qui.</small>
+        </p>
+        <template v-if="tappa === 0">
         <div class="card" v-if="!soloFatture">
           <div class="card-head"><h2>Tipo fattura</h2></div>
           <div class="card-body" style="display:flex;gap:16px">
-            <label style="display:flex;align-items:center;gap:6px"><input type="radio" :value="false" v-model="modoManuale" /> Da timesheet</label>
-            <label style="display:flex;align-items:center;gap:6px"><input type="radio" :value="true" v-model="modoManuale" /> Importo libero</label>
+            <label style="display:flex;align-items:center;gap:var(--gap-sm)"><input type="radio" :value="false" v-model="modoManuale" /> Da timesheet</label>
+            <label style="display:flex;align-items:center;gap:var(--gap-sm)"><input type="radio" :value="true" v-model="modoManuale" /> Importo libero</label>
           </div>
         </div>
 
         <div class="card" v-if="modoManuale">
           <div class="card-head"><h2>Importo e dicitura</h2></div>
-          <div class="card-body" style="display:flex;flex-direction:column;gap:14px">
+          <div class="card-body" style="display:flex;flex-direction:column;gap:var(--gap-md)">
             <div class="field">
               <label>Importo (€)</label>
               <input type="number" step="0.01" min="0" v-model="importoManuale" :class="{ 'campo-non-valido': !importoValido }" />
@@ -632,14 +779,14 @@ onMounted(async () => {
           </div>
         </div>
 
-        <div class="note-legal">
-          Operazione ex art.1 commi 54–89 L.190/2014 (regime forfettario).
+        <div class="note-legal nota-regime">
+          Operazione in regime forfettario, come previsto dalla legge.<AiutoTermine termine="regimeForfettario" />
           <span v-if="anteprimaEffettiva.bolloApplicabile">Imposta di bollo assolta in modalità virtuale ai sensi DM 17/06/2014.</span>
         </div>
 
         <div class="card">
-          <div class="card-head"><h2>Fattura definitiva</h2></div>
-          <div class="card-body" style="display:flex;flex-direction:column;gap:10px">
+          <div class="card-head"><h2>Dati della fattura</h2></div>
+          <div class="card-body" style="display:flex;flex-direction:column;gap:var(--gap-md)">
             <div class="field">
               <label>Data fattura</label>
               <DateField v-model="dataFattura" titolo="Data fattura" descrizione="Data di emissione della fattura definitiva" :disabled="fatturaAccettataSdi" />
@@ -650,8 +797,119 @@ onMounted(async () => {
               <label>Scadenza pagamento</label>
               <DateField v-model="dataScadenzaPagamento" titolo="Scadenza pagamento" descrizione="Termine entro cui il cliente deve saldare" :disabled="salvandoScadenza || Boolean(fatturaGenerata.rate?.length)" @change="salvaScadenzaPagamento" />
               <small v-if="fatturaGenerata.rate?.length" class="note-legal">Fattura con pagamento a rate: ogni rata ha la sua scadenza, questo campo non si usa.</small>
-              <small v-else class="note-legal">Termine commerciale, non fiscale: modificabile anche a fattura già emessa. Va in XML (DatiPagamento) se la fattura non è ancora stata inviata.</small>
+              <small v-else class="note-legal">Termine commerciale, non fiscale: modificabile anche a fattura già emessa. Compare nel file della fattura elettronica se la fattura non è ancora stata inviata.<AiutoTermine termine="datiPagamento" /></small>
             </div>
+            <div v-if="!fatturaAccettataSdi" class="field">
+              <label>Controvalore in valuta estera</label>
+              <div style="display:flex;gap:var(--gap-sm)">
+                <SelectField titolo="Controvalore in valuta estera" descrizione="Valuta in cui indicare il corrispettivo nella causale" v-model="valutaFatturaCodice" style="flex:1">
+                  <option value="">EUR (default)</option>
+                  <option v-for="v in valuteLista" :key="v.codice" :value="v.codice">{{ v.codice }} — {{ v.nome }}</option>
+                </SelectField>
+                <button v-if="valutaFatturaCodice" class="btn btn-blue" :disabled="caricandoCambioFattura" @click="recuperaCambioFattura">{{ caricandoCambioFattura ? '…' : 'Recupera cambio' }}</button>
+              </div>
+              <div v-if="valutaFatturaCambio && valutaFatturaCodice" style="display:flex;gap:var(--gap-sm);align-items:center;margin-top:var(--gap-sm)">
+                <input v-model.number="valutaFatturaCambio" type="number" min="0" step="0.0001" style="flex:1" />
+                <small class="note-legal" style="flex:2">{{ valutaFatturaFonte }} del {{ valutaFatturaDataQuotazione }} — quantità di {{ valutaFatturaCodice }} per 1 EUR. Modificabile.</small>
+              </div>
+              <span v-if="erroreCambioFattura" class="note-legal" style="color:var(--warn)">{{ erroreCambioFattura }}</span>
+              <small class="note-legal">Gli importi della fattura restano in euro: con una valuta estera la causale dell'XML riporta il corrispettivo nella valuta, con cambio e fonte, congelati alla generazione. Invia la data a Banca d'Italia (servizio esterno).</small>
+            </div>
+            <button type="button" class="btn btn-ok" @click="vaiATappa(1)">Avanti: Emetti</button>
+          </div>
+        </div>
+        </template>
+        <template v-else-if="tappa === 1">
+        <div class="card">
+          <div class="card-head"><h2>Emetti</h2></div>
+          <div class="card-body" style="display:flex;flex-direction:column;gap:var(--gap-md)">
+            <button class="btn btn-primary" :disabled="nuovaBloccata || fatturaAccettataSdi || (modoManuale && (!importoValido || !descrizioneManuale))" @click="generaFattura()">
+              {{ fatturaGenerata ? 'Rigenera fattura' : 'Genera fattura' }} n. {{ fatturaGenerata?.numero ?? '' }}
+            </button>
+            <small v-if="nuovaBloccata" class="note-legal">Cliente disattivato: non si creano fatture nuove. Per farlo riattivalo in <router-link to="/clienti">Clienti</router-link>.</small>
+            <small v-else-if="!fatturaAccettataSdi && modoManuale && (!importoValido || !descrizioneManuale)" class="note-legal">Per generare la fattura completa importo e descrizione nella tappa Prepara. <button type="button" class="btn btn-blue" @click="vaiATappa(0)">Vai a Prepara</button></small>
+            <small v-if="!fatturaGenerata" class="note-legal">Verifica imponibile, rivalsa INPS e bollo prima di emettere: dopo l'invio allo SDI la fattura non si modifica.</small>
+            <small v-if="fatturaAccettataSdi" class="note-legal">Fattura accettata dallo SDI: emessa e non più modificabile. Per correggere un errore, emetti una nota di credito (card sotto).</small>
+            <small v-else-if="!fatturaGenerata && previsioneSogliaCorrente?.livelloUscita === 'uscitaImmediata'" class="note-legal" style="color:var(--warn)">⚠️ Con questa fattura supereresti i 100.000 €: se incassata nell'anno il regime cessa immediatamente. Sarà chiesta conferma.</small>
+            <small v-else-if="!fatturaGenerata && (previsioneSogliaCorrente?.livelloSoglia === 'oltre' || previsioneSogliaCorrente?.livelloSoglia === 'vicino' || previsioneSogliaCorrente?.livelloLimitePersonale === 'vicino' || previsioneSogliaCorrente?.livelloLimitePersonale === 'oltre')" class="note-legal" style="color:var(--warn)">Attenzione: con questa fattura ti avvicini o superi la soglia forfettaria{{ previsioneSogliaCorrente?.livelloSoglia === 'oltre' ? ' — sarà chiesta conferma' : '' }}.</small>
+            <button class="btn" :class="ultimoScarto ? 'btn-warn' : 'btn-ok'" :disabled="!fatturaGenerata || inviandoPec || fatturaAccettataSdi" @click="inviaPec">
+              {{ inviandoPec ? 'Invio…' : (ultimoScarto ? 'Fattura scartata: reinvia a SDI' : 'Invia PEC a SDI') }}
+            </button>
+            <span v-if="esitoPec" class="badge-mono">{{ esitoPec }}</span>
+            <button class="btn btn-blue" :disabled="!fatturaGenerata || !(clienteCorrente.emailFattura || clienteCorrente.email) || inviandoEmail" @click="inviaEmail">
+              {{ inviandoEmail ? 'Preparo…' : 'Invia email al cliente' }}
+            </button>
+            <small v-if="fatturaGenerata && !(clienteCorrente.emailFattura || clienteCorrente.email)" class="note-legal">Aggiungi l'email del cliente in <router-link to="/clienti">Clienti</router-link> per abilitare l'invio.</small>
+            <span v-if="esitoEmail" class="badge-mono">{{ esitoEmail }}</span>
+            <button type="button" class="btn btn-blue" @click="altroAperto = true">Altro</button>
+            <ListaPopup v-if="altroAperto" titolo="Altro" descrizione="Altre azioni sulla fattura" :voci="vociAltro" @conferma="eseguiAltro" @chiudi="altroAperto = false" />
+          </div>
+        </div>
+
+        <div v-if="fatturaGenerata && fatturaAccettataSdi" class="card">
+          <div class="card-head"><h2>Nota di credito</h2></div>
+          <div class="card-body" style="display:flex;flex-direction:column;gap:var(--gap-md)">
+            <template v-if="fatturaGenerata.notaCredito">
+              <p class="note-legal">
+                Nota n. {{ fatturaGenerata.notaCredito.numero }} del {{ fatturaGenerata.notaCredito.data }}:
+                storno di {{ fatturaGenerata.notaCredito.nettoAPagare.toFixed(2) }} € sulla fattura n. {{ fatturaGenerata.numero }}.
+              </p>
+              <p v-if="daRimborsareNota > 0" class="note-legal" style="color:var(--warn)">
+                Il cliente aveva già pagato: da rimborsare {{ daRimborsareNota.toFixed(2) }} €. I ricavi per cassa non cambiano finché il rimborso non incide sull'anno dell'incasso: verifica col commercialista.
+              </p>
+              <a class="btn btn-blue" :href="api.urlDownloadXmlNotaCredito(anno, mese, clienteId)" target="_blank">Scarica XML nota di credito</a>
+              <button class="btn btn-ok" :disabled="lavorandoNota" @click="inviaPecNotaCredito">{{ lavorandoNota ? 'Invio…' : 'Invia PEC a SDI' }}</button>
+              <small v-if="fatturaGenerata.notaCredito.invii.length" class="note-legal">Tentativi di invio: {{ fatturaGenerata.notaCredito.invii.length }}.</small>
+            </template>
+            <template v-else>
+              <label for="importo-nota">Importo da stornare (vuoto = intera fattura)</label>
+              <input id="importo-nota" v-model="importoNota" type="number" min="0.01" step="0.01" :max="fatturaGenerata.imponibile" :placeholder="fatturaGenerata.imponibile.toFixed(2)" />
+              <button class="btn btn-warn" :disabled="lavorandoNota" @click="emettiNotaCredito">Emetti nota di credito</button>
+              <small class="note-legal">Una sola nota per fattura. Prende il prossimo numero della sequenza.</small>
+            </template>
+            <span v-if="esitoNota" class="badge-mono">{{ esitoNota }}</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2>Esito SDI</h2></div>
+          <div class="card-body" style="display:flex;flex-direction:column;gap:var(--gap-md)">
+            <p class="note-legal" v-if="config.sdi.pollingAbilitato">
+              Controllo automatico periodico attivo in background. Usa questo bottone per un controllo immediato:
+              scarica ricevute/notifiche/fattura firmata {{ capacita.cartellaLibera ? 'nella cartella archivio configurata in Impostazioni' : 'nell\'archivio dell\'app' }}.
+            </p>
+            <p class="note-legal" v-else>
+              Controllo ricevute SDI disattivato in Impostazioni&nbsp;&gt;&nbsp;PEC.
+            </p>
+            <button class="btn btn-blue" :disabled="controllandoSdi || !config.sdi.pollingAbilitato" @click="controllaSdi">
+              {{ controllandoSdi ? 'Controllo…' : 'Controlla ora' }}
+            </button>
+            <span v-if="esitoSdi" class="badge-mono">{{ esitoSdi }}</span>
+
+            <ul v-if="fatturaGenerata && ricevuteSdi.length" style="list-style:none;padding:0;margin:var(--gap-sm) 0 0;display:flex;flex-direction:column;gap:var(--gap-sm)">
+              <li v-for="r in ricevuteSdi" :key="r.nomeFile" style="display:flex;flex-direction:column;gap:var(--gap-sm);font-size:var(--font-size-sm)">
+                <div style="display:flex;justify-content:space-between;gap:var(--gap-sm)">
+                  <span>{{ r.descrizione }}</span>
+                  <span class="badge-mono">{{ new Date(r.data).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) }}</span>
+                </div>
+                <div v-for="(e, i) in r.errori" :key="i" style="background:var(--warn-bg);border:1px solid var(--warn);border-radius:var(--radius-sm);padding:var(--gap-sm);font-size:var(--font-size-xs);display:flex;flex-direction:column;gap:var(--gap-sm);color:var(--ink)">
+                  <span><strong>{{ e.codice }}</strong> — {{ e.descrizione }}</span>
+                  <span v-if="e.dettaglio" style="opacity:.85">{{ e.dettaglio }}</span>
+                  <span v-else-if="e.suggerimento" style="opacity:.75">{{ e.suggerimento }}</span>
+                </div>
+              </li>
+            </ul>
+            <p v-else class="note-legal" style="opacity:.5">
+              {{ fatturaGenerata ? 'Nessuna ricevuta SDI archiviata per questa fattura.' : 'Genera prima la fattura per vedere la cronologia ricevute.' }}
+            </p>
+          </div>
+        </div>
+        </template>
+        <template v-else>
+        <div class="card">
+          <div class="card-head"><h2>Incassa</h2></div>
+          <div class="card-body" style="display:flex;flex-direction:column;gap:var(--gap-md)">
+            <p v-if="!fatturaGenerata?.pagamenti?.length" class="note-legal">Nessun incasso registrato per questa fattura.</p>
             <div class="field" v-if="fatturaGenerata?.pagamenti?.length">
               <label>Pagamenti registrati {{ fatturaGenerata.residuo > 0 ? `(residuo ${formattaEuro(fatturaGenerata.residuo)})` : '(saldata)' }}</label>
               <ul class="lista-piatta">
@@ -673,11 +931,11 @@ onMounted(async () => {
               </ul>
             </div>
             <div class="field">
-              <button v-if="!mostraFormBtc" class="btn btn-ok" :style="motivoBtcDisabilitato ? 'opacity:.5' : ''" :title="motivoBtcDisabilitato" @click="apriFormBtc">₿ Registra incasso in BTC</button>
+              <button v-if="!mostraFormBtc" class="btn btn-ok" :disabled="Boolean(motivoBtcDisabilitato)" :title="motivoBtcDisabilitato" @click="apriFormBtc">₿ Registra incasso in BTC</button>
               <small v-if="!mostraFormBtc && motivoBtcDisabilitato" class="note-legal">{{ motivoBtcDisabilitato }}</small>
               <ModuloPopup v-if="mostraFormBtc" titolo="Incasso in BTC" descrizione="Pagamento ricevuto in bitcoin per questa fattura" @chiudi="mostraFormBtc = false">
                 <label>Indirizzo di destinazione</label>
-                <div style="display:flex;gap:6px">
+                <div style="display:flex;gap:var(--gap-sm)">
                   <SelectField titolo="Indirizzo wallet" descrizione="Wallet che ha ricevuto il pagamento" v-if="config.walletBtc?.length && !indirizzoLibero" v-model="btcForm.indirizzoDestinatario" style="flex:1" @change="btcForm.indirizzoDestinatario === '__altro__' && (indirizzoLibero = true, btcForm.indirizzoDestinatario = '')">
                     <option v-for="w in config.walletBtc" :key="w.indirizzo" :value="w.indirizzo">{{ w.etichetta || w.indirizzo }}</option>
                     <option value="__altro__">Altro indirizzo…</option>
@@ -691,22 +949,22 @@ onMounted(async () => {
                 <small class="note-legal">Precompilato dal wallet di default (Impostazioni). Se vuoto, prendilo dal tuo wallet o da un block explorer.</small>
                 <span v-if="erroreBtc && erroreBtcSuIndirizzo" class="note-legal" style="color:var(--warn)">{{ erroreBtc }}</span>
 
-                <label>TXID</label>
-                <div style="display:flex;gap:6px">
+                <label>Codice transazione<AiutoTermine termine="txid" /></label>
+                <div style="display:flex;gap:var(--gap-sm)">
                   <input v-model="btcForm.txid" placeholder="64 caratteri esadecimali (lascia vuoto per cercarlo dall'indirizzo)" style="flex:1" />
                   <button class="btn btn-blue" :disabled="(!btcForm.txid && !btcForm.indirizzoDestinatario) || caricandoTx" :title="btcForm.txid ? 'Leggi da blockchain' : 'Trova ultima transazione ricevuta su questo indirizzo'" @click="leggiDaBlockchain">
                     <span v-if="caricandoTx">…</span>
                     <svg v-else viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                   </button>
                 </div>
-                <small class="note-legal">Con TXID: legge quella transazione. Senza TXID: cerca l'ultima ricevuta sull'indirizzo sopra. Invia dati a <a href="https://mempool.space" target="_blank" rel="noopener">mempool.space</a> (servizio esterno, vedi IP).</small>
+                <small class="note-legal">Con il codice: legge quella transazione. Senza codice: cerca l'ultima ricevuta sull'indirizzo sopra. Invia dati a <a href="https://mempool.space" target="_blank" rel="noopener">mempool.space</a> (servizio esterno, vedi IP).</small>
                 <span v-if="erroreBtc && !erroreBtcSuIndirizzo" class="note-legal" style="color:var(--warn)">{{ erroreBtc }}</span>
 
-                <label>Satoshi ricevuti</label>
+                <label>Importo ricevuto (satoshi)<AiutoTermine termine="satoshi" /></label>
                 <input v-model.number="btcForm.satoshi" type="number" min="1" step="1" />
 
                 <label>Cambio EUR/BTC</label>
-                <div style="display:flex;gap:6px">
+                <div style="display:flex;gap:var(--gap-sm)">
                   <input v-model.number="btcForm.cambioEurBtc" type="number" min="0" step="0.01" style="flex:1" />
                   <button class="btn btn-blue" :disabled="caricandoCambio" @click="recuperaCambio">{{ caricandoCambio ? '…' : 'Recupera cambio' }}</button>
                 </div>
@@ -715,8 +973,8 @@ onMounted(async () => {
                 <label>Fonte cambio</label>
                 <input v-model="btcForm.fonteCambio" placeholder="es. Kraken, CoinGecko" />
 
-                <label>Data/ora cambio</label>
-                <input v-model="btcForm.dataOraCambio" placeholder="ISO 8601" />
+                <label>Data e ora del cambio<AiutoTermine termine="dataCambio" /></label>
+                <input v-model="btcForm.dataOraCambio" placeholder="es. 2026-03-31T10:30:00" />
 
                 <span v-if="btcForm.satoshi && btcForm.cambioEurBtc" class="badge-mono">
                   ≈ {{ formattaEuro((btcForm.satoshi / 1e8) * btcForm.cambioEurBtc) }}
@@ -732,7 +990,7 @@ onMounted(async () => {
               </ModuloPopup>
             </div>
             <div class="field">
-              <button v-if="!mostraFormValuta" class="btn btn-ok" :style="motivoBtcDisabilitato ? 'opacity:.5' : ''" :title="motivoBtcDisabilitato" @click="apriFormValuta">€ Registra incasso in valuta estera</button>
+              <button v-if="!mostraFormValuta" class="btn btn-ok" :disabled="Boolean(motivoBtcDisabilitato)" :title="motivoBtcDisabilitato" @click="apriFormValuta">€ Registra incasso in valuta estera</button>
               <small v-if="!mostraFormValuta && motivoBtcDisabilitato" class="note-legal">{{ motivoBtcDisabilitato }}</small>
               <ModuloPopup v-if="mostraFormValuta" titolo="Incasso in valuta estera" descrizione="Pagamento ricevuto in una valuta diversa dall'euro" @chiudi="mostraFormValuta = false">
                 <label>Valuta</label>
@@ -744,7 +1002,7 @@ onMounted(async () => {
                 <input v-model.number="valutaForm.importoValuta" type="number" min="0" step="0.01" />
 
                 <label>Cambio (quantità di valuta per 1 EUR)</label>
-                <div style="display:flex;gap:6px">
+                <div style="display:flex;gap:var(--gap-sm)">
                   <input v-model.number="valutaForm.cambio" type="number" min="0" step="0.0001" style="flex:1" />
                   <button class="btn btn-blue" :disabled="!valutaForm.codice || caricandoCambioValuta" @click="recuperaCambioIncasso">{{ caricandoCambioValuta ? '…' : 'Recupera cambio' }}</button>
                 </div>
@@ -770,101 +1028,9 @@ onMounted(async () => {
                 </template>
               </ModuloPopup>
             </div>
-            <div v-if="!fatturaAccettataSdi" class="field">
-              <label>Controvalore in valuta estera</label>
-              <div style="display:flex;gap:6px">
-                <SelectField titolo="Controvalore in valuta estera" descrizione="Valuta in cui indicare il corrispettivo nella causale" v-model="valutaFatturaCodice" style="flex:1">
-                  <option value="">EUR (default)</option>
-                  <option v-for="v in valuteLista" :key="v.codice" :value="v.codice">{{ v.codice }} — {{ v.nome }}</option>
-                </SelectField>
-                <button v-if="valutaFatturaCodice" class="btn btn-blue" :disabled="caricandoCambioFattura" @click="recuperaCambioFattura">{{ caricandoCambioFattura ? '…' : 'Recupera cambio' }}</button>
-              </div>
-              <div v-if="valutaFatturaCambio && valutaFatturaCodice" style="display:flex;gap:6px;align-items:center;margin-top:4px">
-                <input v-model.number="valutaFatturaCambio" type="number" min="0" step="0.0001" style="flex:1" />
-                <small class="note-legal" style="flex:2">{{ valutaFatturaFonte }} del {{ valutaFatturaDataQuotazione }} — quantità di {{ valutaFatturaCodice }} per 1 EUR. Modificabile.</small>
-              </div>
-              <span v-if="erroreCambioFattura" class="note-legal" style="color:var(--warn)">{{ erroreCambioFattura }}</span>
-              <small class="note-legal">Gli importi della fattura restano in euro: con una valuta estera la causale dell'XML riporta il corrispettivo nella valuta, con cambio e fonte, congelati alla generazione. Invia la data a Banca d'Italia (servizio esterno).</small>
-            </div>
-            <button class="btn btn-primary" :disabled="fatturaAccettataSdi || (modoManuale && (!importoValido || !descrizioneManuale))" @click="generaFattura()">
-              {{ fatturaGenerata ? 'Rigenera fattura' : 'Genera fattura' }} n. {{ fatturaGenerata?.numero ?? '' }}
-            </button>
-            <small v-if="!fatturaGenerata" class="note-legal">Verifica imponibile, rivalsa INPS e bollo prima di emettere: dopo l'invio allo SDI la fattura non si modifica.</small>
-            <small v-if="fatturaAccettataSdi" class="note-legal">Fattura accettata dallo SDI: emessa e non più modificabile. Per correggere un errore, emetti una nota di credito (card sotto).</small>
-            <small v-else-if="!fatturaGenerata && previsioneSogliaCorrente?.livelloUscita === 'uscitaImmediata'" class="note-legal" style="color:var(--warn)">⚠️ Con questa fattura supereresti i 100.000 €: se incassata nell'anno il regime cessa immediatamente. Sarà chiesta conferma.</small>
-            <small v-else-if="!fatturaGenerata && (previsioneSogliaCorrente?.livelloSoglia === 'oltre' || previsioneSogliaCorrente?.livelloSoglia === 'vicino' || previsioneSogliaCorrente?.livelloLimitePersonale === 'vicino' || previsioneSogliaCorrente?.livelloLimitePersonale === 'oltre')" class="note-legal" style="color:var(--warn)">Attenzione: con questa fattura ti avvicini o superi la soglia forfettaria{{ previsioneSogliaCorrente?.livelloSoglia === 'oltre' ? ' — sarà chiesta conferma' : '' }}.</small>
-            <button class="btn" :class="ultimoScarto ? 'btn-warn' : 'btn-ok'" :disabled="!fatturaGenerata || inviandoPec" @click="inviaPec">
-              {{ inviandoPec ? 'Invio…' : (ultimoScarto ? 'Fattura scartata: reinvia a SDI' : 'Invia PEC a SDI') }}
-            </button>
-            <span v-if="esitoPec" class="badge-mono">{{ esitoPec }}</span>
-            <button class="btn btn-blue" :disabled="!fatturaGenerata" @click="scaricaXml">Scarica XML FatturaPA</button>
-            <button class="btn btn-blue" :disabled="!fatturaGenerata || !(clienteCorrente.emailFattura || clienteCorrente.email) || inviandoEmail" @click="inviaEmail">
-              {{ inviandoEmail ? 'Preparo…' : 'Invia email al cliente' }}
-            </button>
-            <small v-if="fatturaGenerata && !(clienteCorrente.emailFattura || clienteCorrente.email)" class="note-legal">Configura l'email del cliente in Impostazioni per abilitare l'invio.</small>
-            <span v-if="esitoEmail" class="badge-mono">{{ esitoEmail }}</span>
-            <button class="btn btn-blue" @click="esporta">Scarica PDF</button>
           </div>
         </div>
-
-        <div v-if="fatturaGenerata && fatturaAccettataSdi" class="card">
-          <div class="card-head"><h2>Nota di credito</h2></div>
-          <div class="card-body" style="display:flex;flex-direction:column;gap:10px">
-            <template v-if="fatturaGenerata.notaCredito">
-              <p class="note-legal">
-                Nota n. {{ fatturaGenerata.notaCredito.numero }} del {{ fatturaGenerata.notaCredito.data }}:
-                storno di {{ fatturaGenerata.notaCredito.nettoAPagare.toFixed(2) }} € sulla fattura n. {{ fatturaGenerata.numero }}.
-              </p>
-              <p v-if="daRimborsareNota > 0" class="note-legal" style="color:var(--warn)">
-                Il cliente aveva già pagato: da rimborsare {{ daRimborsareNota.toFixed(2) }} €. I ricavi per cassa non cambiano finché il rimborso non incide sull'anno dell'incasso: verifica col commercialista.
-              </p>
-              <a class="btn btn-blue" :href="api.urlDownloadXmlNotaCredito(anno, mese, clienteId)" target="_blank">Scarica XML nota di credito</a>
-              <button class="btn btn-ok" :disabled="lavorandoNota" @click="inviaPecNotaCredito">{{ lavorandoNota ? 'Invio…' : 'Invia PEC a SDI' }}</button>
-              <small v-if="fatturaGenerata.notaCredito.invii.length" class="note-legal">Tentativi di invio: {{ fatturaGenerata.notaCredito.invii.length }}.</small>
-            </template>
-            <template v-else>
-              <label for="importo-nota">Importo da stornare (vuoto = intera fattura)</label>
-              <input id="importo-nota" v-model="importoNota" type="number" min="0.01" step="0.01" :max="fatturaGenerata.imponibile" :placeholder="fatturaGenerata.imponibile.toFixed(2)" />
-              <button class="btn btn-warn" :disabled="lavorandoNota" @click="emettiNotaCredito">Emetti nota di credito</button>
-              <small class="note-legal">Una sola nota per fattura. Prende il prossimo numero della sequenza.</small>
-            </template>
-            <span v-if="esitoNota" class="badge-mono">{{ esitoNota }}</span>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-head"><h2>Ricevute SDI</h2></div>
-          <div class="card-body" style="display:flex;flex-direction:column;gap:10px">
-            <p class="note-legal" v-if="config.sdi.pollingAbilitato">
-              Controllo automatico periodico attivo in background. Usa questo bottone per un controllo immediato:
-              scarica ricevute/notifiche/fattura firmata {{ capacita.cartellaLibera ? 'nella cartella archivio configurata in Impostazioni' : 'nell\'archivio dell\'app' }}.
-            </p>
-            <p class="note-legal" v-else>
-              Controllo ricevute SDI disattivato in Impostazioni&nbsp;&gt;&nbsp;PEC.
-            </p>
-            <button class="btn btn-blue" :disabled="controllandoSdi || !config.sdi.pollingAbilitato" @click="controllaSdi">
-              {{ controllandoSdi ? 'Controllo…' : 'Controlla ora' }}
-            </button>
-            <span v-if="esitoSdi" class="badge-mono">{{ esitoSdi }}</span>
-
-            <ul v-if="fatturaGenerata && ricevuteSdi.length" style="list-style:none;padding:0;margin:8px 0 0;display:flex;flex-direction:column;gap:6px">
-              <li v-for="r in ricevuteSdi" :key="r.nomeFile" style="display:flex;flex-direction:column;gap:4px;font-size:13px">
-                <div style="display:flex;justify-content:space-between;gap:8px">
-                  <span>{{ r.descrizione }}</span>
-                  <span class="badge-mono">{{ new Date(r.data).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) }}</span>
-                </div>
-                <div v-for="(e, i) in r.errori" :key="i" style="background:var(--warn-bg);border:1px solid var(--warn);border-radius:6px;padding:6px 8px;font-size:12px;display:flex;flex-direction:column;gap:4px;color:var(--ink)">
-                  <span><strong>{{ e.codice }}</strong> — {{ e.descrizione }}</span>
-                  <span v-if="e.dettaglio" style="opacity:.85">{{ e.dettaglio }}</span>
-                  <span v-else-if="e.suggerimento" style="opacity:.75">{{ e.suggerimento }}</span>
-                </div>
-              </li>
-            </ul>
-            <p v-else class="note-legal" style="opacity:.5">
-              {{ fatturaGenerata ? 'Nessuna ricevuta SDI archiviata per questa fattura.' : 'Genera prima la fattura per vedere la cronologia ricevute.' }}
-            </p>
-          </div>
-        </div>
+        </template>
       </div>
 
       <div style="min-width:0">
@@ -896,4 +1062,10 @@ onMounted(async () => {
 .chip-tx:hover { filter: brightness(.96); }
 .chip-tx-icon { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: var(--radius-circle); background: var(--btn-primary-ink); color: var(--btn-primary-bg); font-weight: 700; font-size: var(--font-size-xs); }
 .chip-tx-id { font-family: 'IBM Plex Mono', monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stato-sdi { display: flex; align-items: center; flex-wrap: wrap; gap: var(--gap-sm); margin: 0 0 var(--gap-card); }
+.nota-regime { margin-bottom: var(--gap-card); }
+/* Moduli a sinistra e anteprima a destra; se l'anteprima diventa illeggibile va sotto, a tutta larghezza. */
+.fattura-colonne { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--gap-card); }
+.fattura-colonne > :first-child { flex: 1 1 var(--larghezza-moduli-fattura); min-width: 0; }
+.fattura-colonne > :last-child { flex: 999 1 var(--larghezza-anteprima-min); min-width: 0; }
 </style>

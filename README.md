@@ -55,7 +55,7 @@ Disponibile anche per iPhone e iPad:
   - "Suggerisci ordine con AI" per l'utilizzo dei crediti F24 con motivazione.
   - Scadenze fiscali: calcolo locale, AI solo per casi particolari come le proroghe.
   - Importi e codici tributo partono verso l'AI solo dopo consenso esplicito (per richiesta o permanente in Impostazioni → AI).
-- **Chat AI in dashboard** (tab «AI»):
+- **Chat AI da ogni pagina** (voce «Assistente AI» del menu, pannello laterale):
   - Interroga i tuoi dati in linguaggio naturale senza uscire dall'app, con domande suggerite pronte da cliccare.
   - Legge gli stessi aggregati del server MCP; sola lettura, mai anagrafica, codice fiscale, IBAN o segreti.
   - Chiede il consenso prima di inviare dati fiscali al provider AI (per richiesta o permanente).
@@ -127,12 +127,16 @@ Disponibile anche per iPhone e iPad:
 ### Dashboard e F24
 
 - **Dashboard regime forfettario** — totali e soglie del regime aggiornati in tempo reale.
+- **«Per iniziare» e «Da fare»** — due card in dashboard che guidano il lavoro.
+  - «Per iniziare»: cinque passi (fornitore, primo cliente, PEC, backup, prima fattura), si spuntano da soli.
+  - «Da fare»: mesi da fatturare, fatture da inviare o scartate dallo SDI, scadute, F24 in scadenza e backup non riuscito.
+- **Cerca in tutta l'app e scorciatoie** — ricerca con ⌘K (Ctrl+K su Windows) per pagine, clienti e fatture; Alt+1…6 per cambiare pagina; ⌘S salva le ore.
 - **Avviso soglia forfettaria** — conferma obbligatoria prima di emettere una fattura che supera le soglie del regime.
   - Oltre 85.000 €: conferma richiesta (uscita dal regime l'anno prossimo).
   - Oltre 100.000 €: conferma richiesta (uscita immediata dal regime).
   - Limite personale configurabile per una conferma anticipata.
 - **Regime forfettario avanzato** — flag aliquota agevolata 5% (con verifica automatica dei requisiti d'età dell'attività) e flag ISA per la ripartizione degli acconti (50/50 o 40/60).
-- **Dashboard F24** — tab dedicata con:
+- **Pagina F24** — scadenze, versamenti e crediti:
   - Bollo trimestrale con rinvii di legge automatici per importi ≤ 5.000 €.
   - Stima versamenti saldo/acconti imposta e INPS con scadenze calcolate.
   - Rateizzazione INPS con interessi (D.Lgs. 33/2025).
@@ -156,8 +160,8 @@ Disponibile anche per iPhone e iPad:
 
 - **Regole fiscali versionate** — aliquote, soglie, codici tributo e causali INPS del regime forfettario raccolti in un pacchetto per anno.
   - Fonte normativa e link al documento ufficiale per ogni valore.
-  - La dashboard mostra il tab "Regole fiscali" con le variazioni rispetto all'anno precedente in tabella.
-  - In cima al tab una card riassume aliquote, soglie, scadenze di saldo e acconti e aliquota gestione separata dell'anno.
+  - Il passo "Regole fiscali" delle Impostazioni mostra le variazioni rispetto all'anno precedente in tabella.
+  - In cima al passo una card riassume aliquote, soglie, scadenze di saldo e acconti e aliquota gestione separata dell'anno.
 - **Registro fonti normative** — ogni valore nelle Regole fiscali mostra il testo di legge archiviato localmente, con la citazione evidenziata e link a Normattiva.
 - **Monitoraggio fonti normative** — controllo periodico automatico delle fonti, in HTML e PDF; proposte AI applicabili o scartabili selettivamente dalle Impostazioni.
 
@@ -230,7 +234,7 @@ L'assistente AI risponde in linguaggio naturale su incassi, soglia, scadenze e b
 
 Saldo e acconti con scadenze, bollo trimestrale, crediti compensabili e PDF F24 precompilato.
 
-![Versamenti F24](docs/screenshots/f24.png)
+![F24](docs/screenshots/f24.png)
 
 ### Dalle ore lavorate alla fattura
 

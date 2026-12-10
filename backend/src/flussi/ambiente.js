@@ -15,18 +15,21 @@ const MODULI = {
   reminder: ['reminderRoutes', '../routes/reminderRoutes.js'],
   termini: ['terminiRoutes', '../routes/terminiRoutes.js'],
   sdi: ['sdiRoutes', '../routes/sdiRoutes.js'],
+  pec: ['pecRoutes', '../routes/pecRoutes.js'],
   templates: ['templateRoutes', '../routes/templateRoutes.js'],
   sistema: ['sistemaRoutes', '../routes/sistemaRoutes.js'],
   cartelleCloud: ['cartelleCloudRoutes', '../routes/cartelleCloudRoutes.js'],
   cloud: ['cloudRoutes', '../routes/cloudRoutes.js'],
+  regoleFiscali: ['regoleFiscaliRoutes', '../routes/regoleFiscaliRoutes.js'],
 };
-const API = { cartelleCloud: 'cartelle-cloud' };
+const API = { cartelleCloud: 'cartelle-cloud', regoleFiscali: 'regole-fiscali' };
 
 // `statico: true` serve anche il frontend buildato (frontend/dist) e le route usate dalla UI, per i test
 // di simulazione utente nel browser. Le chiamate a route non montate (rete esterna, AI, aggiornamenti)
-// ricevono 404 JSON: in sandbox non esce mai nulla verso servizi reali.
-export async function creaAmbiente({ route = ['config', 'timesheet', 'invoice', 'forfettario', 'backup', 'import', 'reminder', 'termini'], statico = false } = {}) {
+// ricevono 404 JSON: in sandbox non esce mai nulla verso servizi reali. `extra`: route montate in più su richiesta.
+export async function creaAmbiente({ route = ['config', 'timesheet', 'invoice', 'forfettario', 'backup', 'import', 'reminder', 'termini'], statico = false, extra = [] } = {}) {
   if (statico) route = [...new Set([...route, 'sdi', 'templates', 'sistema'])];
+  route = [...new Set([...route, ...extra])];
   const radice = await mkdtemp(path.join(os.tmpdir(), 'flusso-'));
   const dati = path.join(radice, 'dati');
   await mkdir(dati, { recursive: true });
@@ -42,6 +45,7 @@ export async function creaAmbiente({ route = ['config', 'timesheet', 'invoice', 
   const app = express();
   app.use(express.json());
   app.use(corpoPredefinito);
+  app.use('/api', (await import('../lib/auth.js')).richiedeStessaOrigine);
   for (const nome of route) {
     const [esportato, file] = MODULI[nome];
     app.use(`/api/${API[nome] ?? nome}`, (await import(file))[esportato]);

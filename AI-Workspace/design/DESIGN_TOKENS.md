@@ -16,6 +16,7 @@ Confidence: 🟢 confermato da codice (valori esatti da `frontend/src/style.css`
 | `--ok` / `--ok-bg` | `#3f7a5c` / `#e6f0ea` | successo |
 | `--warn` / `--warn-bg` | `#b5473a` / `#f7e9e6` | avviso/errore |
 | `--muted` | `#7c8a97` | testo disabilitato |
+| `--info` | `#0ea5e9` | segnale informativo (F24) |
 | `--btn-primary-*` | bg `#f6dcae` · ink `#5c3d14` · line `#e3be80` | bottone `.btn-primary` (avanzamento) |
 | `--btn-ok-*` | bg `#cfe9df` · ink `#14503b` · line `#9fd0bc` | bottone `.btn-ok` (salva, aggiungi, conferma) |
 | `--btn-info-*` | bg `#d3e4f6` · ink `#174a7c` · line `#a6c6e8` | bottone `.btn-blue` (esporta, scarica, aggiorna, invia) |
@@ -59,22 +60,55 @@ Confidence: 🟢 confermato da codice (valori esatti da `frontend/src/style.css`
 
 | Token | Valore |
 |---|---|
-| `--font-size-2xs` | `.68rem` |
-| `--font-size-xs` | `.72rem` |
+| `--font-size-2xs` | `.75rem` |
+| `--font-size-xs` | `.78rem` |
 | `--font-size-sm` | `.82rem` |
 | `--font-size-base` | `.86rem` |
 | `--font-size-md` | `.92rem` |
 | `--font-size-lg` | `1.3rem` |
 | `--font-size-xl` | `1.7rem` |
+| `--font-size-importo` | `1.1rem` |
 
 ## Spaziatura
 
 | Token | Valore |
 |---|---|
+| `--gap-2xs` | `2px` |
+| `--gap-xs` | `4px` |
+| `--gap-xsm` | `6px` |
 | `--gap-sm` | `8px` |
 | `--gap-md` | `10px` |
+| `--gap-lg` | `12px` |
+| `--gap-xl` | `14px` |
 
 🟡 Non esiste una scala completa di spaziatura: padding e margin restano per lo più letterali nelle regole. I token `--gap-*` coprono solo i gap ricorrenti.
+
+## Misure di componenti
+
+| Token | Valore |
+|---|---|
+| `--on-warn` | `#ffffff` |
+| `--badge-size` | `20px` |
+| `--badge-dot` | `8px` |
+| `--badge-offset-x` | `6px` |
+| `--badge-offset-y` | `2px` |
+| `--info` | `#0ea5e9` |
+| `--tocco` | `44px` |
+| `--bordo-sottile` | `1px` |
+| `--larghezza-pannello` | `28rem` |
+| `--z-pannello` | `50` |
+| `--opacita-secondaria` | `.6` |
+| `--icona-aiuto` | `1.4em` |
+| `--gap-card` | `20px` |
+| `--stacco-card` | `22px` |
+| `--larghezza-riquadro` | `180px` |
+| `--larghezza-testo-passo` | `220px` |
+| `--larghezza-card-min` | `445px` |
+| `--larghezza-pulsante-riga` | `9rem` |
+| `--larghezza-pulsante-gruppo` | `14rem` |
+| `--larghezza-selettore-pagina` | `112px` |
+| `--larghezza-moduli-fattura` | `340px` |
+| `--larghezza-anteprima-min` | `480px` |
 
 ## Tipografia
 
@@ -88,8 +122,8 @@ Confidence: 🟢 confermato da codice (valori esatti da `frontend/src/style.css`
 
 ## Review Checklist
 
-- **Completeness:** colori light/dark, ombra, raggi, font, gap, tipografia, template.
-- **Accuracy:** valori letti da `style.css` (2026-10-13).
+- **Completeness:** colori light/dark, ombra, raggi, font, gap, misure di componenti, tipografia, template.
+- **Accuracy:** valori letti da `style.css` (2026-12-07).
 - **Consistency:** nomi coerenti con `DESIGN_SYSTEM.md` e `COMPONENT_LIBRARY.md`.
 - **TODO:** nessuno.
 - **Missing information:** scala di spaziatura non presente nel codice, non assunta.

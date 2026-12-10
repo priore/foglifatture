@@ -2,7 +2,7 @@
 // e timesheet (compilazione, salvataggio, modifica, doppio salvataggio, ricarica).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { avviaUi, campo, pulsante } from './ui.js';
+import { avviaUi, campo, pulsante, guastaSalvataggioOre } from './ui.js';
 import { CLI } from '../../backend/src/flussi/datiModello.js';
 
 let ui;
@@ -144,6 +144,48 @@ test('timesheet imprevisto: orario spazzatura nel campo non manda in errore la p
 test('timesheet: export CSV VMS scarica un file', async () => {
   const { page } = ui;
   await ui.vai('/timesheet');
-  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /Esporta CSV/ }).click()]);
+  await page.getByRole('button', { name: 'Altro', exact: true }).click();
+  await page.getByRole('option', { name: /Esporta CSV/ }).click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('.cal-box').getByRole('button', { name: 'OK' }).click()]);
   assert.match(download.suggestedFilename(), /\.csv$/);
+});
+
+test('timesheet: salvataggio non riuscito e cambio mese chiedono Salva / Scarta / Annulla', async (prova) => {
+  const { page } = ui;
+  await ui.vai('/timesheet');
+  prova.after(await guastaSalvataggioOre(page));
+  const etichetta = () => page.locator('.actions [role=button]').first().innerText();
+  const mesePrima = await etichetta();
+  await riga(page, '04').locator('input').nth(0).fill('08:30');
+  await page.getByRole('button', { name: 'Mese successivo' }).click();
+  const dialogo = page.getByRole('alertdialog', { name: 'Modifiche non salvate' });
+  await dialogo.waitFor({ state: 'visible' });
+  await dialogo.getByRole('button', { name: 'Annulla' }).click();
+  await dialogo.waitFor({ state: 'hidden' });
+  assert.equal(await etichetta(), mesePrima, 'Annulla resta sul mese');
+  assert.equal(await riga(page, '04').locator('input').nth(0).inputValue(), '08:30', 'le ore restano a video');
+  await page.getByRole('button', { name: 'Mese successivo' }).click();
+  await dialogo.waitFor({ state: 'visible' });
+  await dialogo.getByRole('button', { name: 'Scarta' }).click();
+  await dialogo.waitFor({ state: 'hidden' });
+  assert.notEqual(await etichetta(), mesePrima, 'Scarta cambia mese');
+  await page.waitForTimeout(500); // il mese nuovo finisce di caricarsi: niente ore «modificate» che bloccano la navigazione successiva
+  ui.verificaNessunErrore();
+});
+
+test('timesheet: «Salva» nel popup delle modifiche non salvate salva le ore nel mese a cui appartengono', async () => {
+  const { page } = ui;
+  await ui.vai('/timesheet');
+  const [a, m] = mc();
+  const ripara = await guastaSalvataggioOre(page);
+  await riga(page, '05').locator('input').nth(0).fill('07:45');
+  await page.getByRole('button', { name: 'Mese successivo' }).click();
+  const dialogo = page.getByRole('alertdialog', { name: 'Modifiche non salvate' });
+  await dialogo.waitFor({ state: 'visible' });
+  await ripara();
+  await Promise.all([page.waitForResponse((r) => r.request().method() === 'PUT' && /\/timesheet/.test(r.url())), dialogo.getByRole('button', { name: 'Salva', exact: true }).click()]);
+  await dialogo.waitFor({ state: 'hidden' });
+  const t = (await ui.amb.api('GET', `/api/timesheet/${a}/${m}/${CLI.it}`)).corpo;
+  assert.equal(t.giorni[4].inizioMattina, '07:45');
+  ui.verificaNessunErrore();
 });

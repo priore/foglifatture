@@ -43,10 +43,21 @@ test('fattura ricevuta (cedente diverso dall\'operatore) ⇒ ignorata; senza p.i
 
 test('segnalaNumeriDuplicati: avvisa su numero in archivio o ripetuto nello ZIP', () => {
   const f = (numero) => ({ tipo: 'fattura', anteprima: { numero } });
-  const r = segnalaNumeriDuplicati([f('3'), f('4'), f('4'), { tipo: 'ricevuta' }, f('x')], new Set([3]));
+  const r = segnalaNumeriDuplicati([f('3'), f('4'), f('4'), { tipo: 'ricevuta' }, f('x')], [{ chiave: 3 }]);
   assert.match(r[0].avviso, /già presente/);
   assert.equal(r[1].avviso, undefined);
   assert.match(r[2].avviso, /ripetuto/);
   assert.equal(r[3].avviso, undefined);
   assert.equal(r[4].avviso, undefined);
+});
+
+test('segnalaNumeriDuplicati: nessun avviso sul reimport della stessa fattura, sì su ogni altro documento', () => {
+  const voce = { tipo: 'fattura', anteprima: { numero: '3', data: '2026-02-10' } };
+  const doc = { chiave: 3, numero: '3', anno: 2026, mese: 2, clienteId: 'a', nota: false };
+  const avviso = (documenti, cliente = 'a') => segnalaNumeriDuplicati([voce], documenti, () => cliente)[0].avviso;
+  assert.equal(avviso([doc]), undefined);
+  for (const altro of [{ mese: 3 }, { anno: 2025 }, { clienteId: 'b' }, { nota: true }]) assert.match(avviso([{ ...doc, ...altro }]), /già presente/, JSON.stringify(altro));
+  assert.match(avviso([doc, { ...doc, mese: 5 }]), /già presente/);
+  assert.match(avviso([doc], null), /già presente/);
+  assert.match(avviso([{ ...doc, numero: '003' }]), /già presente/, 'il reimport rifiuterebbe «3» su «003»');
 });

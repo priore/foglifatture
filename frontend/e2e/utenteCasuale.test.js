@@ -7,13 +7,13 @@ import { avviaUi } from './ui.js';
 
 const SEME = Number(process.env.SEME) || 20261109;
 const PASSI = Number(process.env.PASSI) || 120;
-const ROTTE = (process.env.ROTTE || '/dashboard,/timesheet,/fattura,/bitcoin,/versamenti-f24,/clienti,/impostazioni,/importa-storico,/pec-cronologia').split(',');
+const ROTTE = (process.env.ROTTE || '/dashboard,/timesheet,/fattura,/bitcoin,/versamenti-f24,/clienti,/impostazioni,/importa-storico,/pec-cronologia,/impostazioni?passo=Regole%20fiscali,/importa-storico?passo=3,/privacy,/dashboard?tab=ai').split(',');
 const VIETATI = /esporta|scarica|invia|controlla ora|riavvia|ripristina|importa|elimina|accetta|chat/i; // download, rete, distruttivi su file reali
 
 function prng(seme) { let s = seme >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 2 ** 32; }; }
 
 let ui;
-before(async () => { ui = await avviaUi(); });
+before(async () => { ui = await avviaUi({ accettaUscita: true }); });
 after(async () => { await ui.chiudi(); });
 
 test(`utente casuale: ${PASSI} azioni su ${ROTTE.length} viste (seme ${SEME})`, async () => {

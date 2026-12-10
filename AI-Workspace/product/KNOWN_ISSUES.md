@@ -19,7 +19,7 @@ Limiti e incoerenze osservati. Solo documentazione: nulla qui viene corretto da 
 
 - 🟢 Il SDI consegna le fatture d'acquisto dalla stessa casella `@pec.fatturapa.it`. Passano quindi dal filtro IMAP di `controllaRicevuteSdi`, che le tratta così:
   - il file fattura `.xml`, radice `FatturaElettronica`, viene scartato come «non-riconosciuto», con chiamata AI E-AI.2 se autorizzata;
-  - il file fattura `.xml.p7m` non viene nemmeno considerato: il filtro tiene solo gli allegati `.xml`;
+  - il file fattura `.xml.p7m` viene riconosciuto dal nome ma non letto: il filtro di lettura tiene solo gli allegati `.xml`;
   - il file metadati `_MT_` viene scartato come metadato di trasporto.
 - 🟢 Un'email con una fattura ricevuta (`.xml` con radice `FatturaElettronica` o `.xml.p7m`) viene segnata `\Seen` e il suo `Message-ID` è registrato in `fattureRicevutePec.json` (cartella dati, non versionata).
   - Se la stessa email torna non letta, viene segnata `\Seen` senza rielaborarla.
@@ -39,25 +39,27 @@ Limiti e incoerenze osservati. Solo documentazione: nulla qui viene corretto da 
 
 **Priorità: Media.**
 
-- 🟢 Nei numeri composti il progressivo è il primo gruppo di cifre che non sia l'anno (`progressivoNumero` in `lib/numeroFattura.js`).
-- 🟢 Un sezionale che contiene una cifra viene letto al posto del progressivo: in `S1/12` vale 1 invece di 12.
-  - Con uno storico di questo tipo, controllare il numero proposto prima di emettere.
-- 🟢 Prendere l'ultimo gruppo non risolve: sbaglierebbe nella forma opposta, `12/S1`.
+- 🟢 Nei numeri composti il progressivo è il primo gruppo di cifre che non sia l'anno, ignorando un sezionale «lettera + cifra» a sé stante come `S1` (`progressivoNumero` in `lib/numeroFattura.js`).
+- 🟢 Altri sezionali con cifre, messi prima del progressivo, vengono letti al suo posto, quindi con uno storico di questo tipo va controllato il numero proposto:
+  - sole cifre: in `2/12` vale 2
+  - più lettere o più cifre: in `PA2/12` vale 2, in `S10/12` vale 10
+- 🟢 Un progressivo di una cifra preceduto da una sola lettera e seguito da un altro numero viene scambiato per sezionale: in `A9/1` vale 1.
 
 ## Dati dei vecchi import XML senza zeri iniziali
 
-**Priorità: Media.**
+**Priorità: Bassa.**
 
-- 🟢 L'import XML conserva numeri, progressivo di invio, CAP e partita IVA come scritti nel file. I dati salvati dagli import precedenti, che li leggevano come numeri, non vengono migrati.
-- 🟢 **Progressivo di invio** (per esempio `7` invece di `00007`): il reimport della fattura non lo corregge, perché restano gli invii già salvati.
-  - 🟡 Le ricevute SDI di quella fattura non vengono abbinate; la fattura risulta comunque accettata perché storica.
-- 🟢 **CAP e partita IVA del cliente** creato da un import: il controllo FatturaPA blocca l'emissione finché non vengono corretti a mano.
+- 🟢 L'import XML conserva numeri, progressivo di invio, CAP e partita IVA come scritti nel file. I dati salvati dagli import precedenti, che li leggevano come numeri, non vengono migrati da soli.
+- 🟢 Ricaricando lo stesso XML tornano gli zeri di numero, progressivo di invio, CAP e partita IVA del cliente.
+- 🟡 Senza reimport:
+  - le ricevute SDI di una fattura con il progressivo senza zeri non vengono abbinate (la fattura risulta comunque accettata perché storica)
+  - CAP e partita IVA senza zeri bloccano il controllo FatturaPA finché non vengono corretti
 
-## Import ZIP: avviso e stato SDI
+## Import ZIP: stato SDI
 
 **Priorità: Bassa.**
 
-- 🟢 L'anteprima segnala «numero già presente in archivio» anche per il reimport della stessa fattura, che viene invece unita a quella salvata (`segnalaNumeriDuplicati`).
+- 🟢 Con la partita IVA condivisa da due clienti e nessun cliente scelto, l'anteprima segnala «numero già presente» anche per il reimport (`segnalaNumeriDuplicati`).
 - 🟢 Una fattura con invii già registrati dall'app non diventa accettata con il reimport: vale l'esito reale.
   - 🟡 Le ricevute contenute nello ZIP aggiornano lo stato solo se la cartella archivio SDI è configurata.
 
@@ -80,17 +82,22 @@ Limiti e incoerenze osservati. Solo documentazione: nulla qui viene corretto da 
 
 ## Copertura test incompleta
 
-- 🟢 Il backend ha 75 file `*.test.js` (servizi, lib e flussi utente), ma restano senza test dedicato: `mailService`, `reminderService`, `sdiScartoReminderService`, `scartoSuggerimenti`, `templateService`, `timesheetService`, `updateService`, `vmsTimesheetExporter`, `geminiAtecoService`, `lib/auth`, `lib/jsonStore`, `lib/logger`.
+- 🟢 Il backend ha 85 file `*.test.js` (servizi, lib e flussi utente), ma restano senza test dedicato: `mailService`, `reminderService`, `sdiScartoReminderService`, `scartoSuggerimenti`, `templateService`, `updateService`, `vmsTimesheetExporter`, `geminiAtecoService`, `lib/auth`, `lib/jsonStore`, `lib/logger`.
 - 🟢 I test dedicati di `configService` coprono solo la configurazione cripto e il percorso dati.
-- 🟢 Il frontend ha test unitari solo su due composable (`useCalcoli`, `useTemplateData`) e 7 file di simulazione utente nel browser (`frontend/e2e/`); i componenti non hanno test unitari.
+- 🟢 Le spiegazioni AI delle regole fiscali non hanno test di flusso: si prova solo il rifiuto quando non c'è nulla da spiegare.
+- 🟢 Il frontend ha test unitari su sei composable e sui vecchi indirizzi del router, più 21 file di simulazione utente nel browser (`frontend/e2e/`); i componenti non hanno test unitari.
 
-## Regole cripto 2026: citazione aliquota 33% da completare
+## Regole cripto 2026: limiti
 
-🟢 In `regole/2026.json` la fonte `cripto.fonti.aliquota33` ha ancora `citazione` «TODO» e `url` nullo (L. 207/2024), diversamente dalle altre fonti della sezione. Gli acconti IVCA 1728/1729 (40%/60%) seguono la regola IRPEF, non confermata da una fonte specifica (🟡).
+- 🟡 Gli acconti IVCA 1728/1729 (40%/60%) seguono la regola IRPEF, non confermata da una fonte specifica.
+- 🟢 Il calcolo applica solo il 33%: l'aliquota del 26% per i token di moneta elettronica in euro (L. 207/2024 art. 1 c. 24) non è gestita.
+- 🟡 Dal 2027 si applica il nuovo testo unico delle imposte sui redditi (D.Lgs. 117/2026): servono le regole 2027 con i nuovi riferimenti.
 
 ## Accessibilità minima
 
-🟢 `aria-*`/`role=` presenti solo su alcuni elementi (card trascinabili), `alt` solo sui loghi. Nessun audit dedicato.
+- 🟢 `aria-*`/`role=` presenti in 34 file Vue su 68.
+- 🟢 `alt` solo sull'anteprima del logo.
+- 🟢 Nessun audit dedicato.
 
 ---
 

@@ -65,7 +65,7 @@ function alCambio(valore) {
 </script>
 
 <template>
-  <div class="actions">
+  <div class="actions selettore-mese">
     <button class="btn btn-blue" :disabled="!puoIndietro" @click="vai(-1)" aria-label="Mese precedente">←<span class="lbl-esteso"> {{ NOMI_MESI[(mese - 2 + 12) % 12] }}</span></button>
     <span
       class="btn btn-blue" style="cursor:pointer"

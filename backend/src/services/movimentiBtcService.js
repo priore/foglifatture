@@ -2,6 +2,7 @@
 // (gitignored con backend/data/). I lotti da fatture non passano di qui: sono derivati a runtime
 // da pagamenti[].btc.
 import { randomUUID } from 'node:crypto';
+import { creaCoda } from '../lib/coda.js';
 import { readJson, writeJson } from '../lib/jsonStore.js';
 import { regoleAnno } from './regoleFiscaliService.js';
 
@@ -20,12 +21,7 @@ const vuoto = () => ({ ingressi: [], uscite: [], valoriMercato: {}, fontiValoreM
 
 // Una sola lettura-modifica-scrittura di movimentiBtc.json alla volta nel processo: due inserimenti ravvicinati
 // (o un inserimento durante un'altra operazione sul file) non si sovrascrivono.
-let coda = Promise.resolve();
-export function inSerieMovimenti(fn) {
-  const p = coda.then(fn);
-  coda = p.catch(() => {});
-  return p;
-}
+export const inSerieMovimenti = creaCoda();
 
 export async function leggiMovimenti() {
   return { ...vuoto(), ...(await readJson(FILE, {})) };

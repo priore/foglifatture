@@ -1,6 +1,7 @@
 <script setup>
 import { chiediConferma } from '../../composables/useConferma.js';
 // Server MCP in sola lettura (FP-035). Salva da sé: toggle e token passano da /api/mcp, non da config.json generico.
+import AiutoTermine from '../common/AiutoTermine.vue';
 import { ref, computed, onMounted } from 'vue';
 import { api } from '../../services/api.js';
 
@@ -53,7 +54,7 @@ async function copia(chiave, testo) {
   <div v-if="stato">
     <div style="display:flex;align-items:center;gap:8px">
       <input id="mcp-abilitato" type="checkbox" class="checkbox-app" :checked="stato.abilitato" @change="cambiaAbilitato">
-      <label for="mcp-abilitato" style="margin:0">Abilita server MCP (sola lettura)</label>
+      <label for="mcp-abilitato" style="margin:0">Collega assistenti AI esterni (sola lettura)</label><AiutoTermine termine="mcp" />
     </div>
     <small class="note-legal" style="margin-top:6px;display:block">
       Dati aggregati su versamenti e fatture leggibili dal tuo client AI. Anagrafica, codice fiscale, IBAN e segreti non vengono mai esposti;
