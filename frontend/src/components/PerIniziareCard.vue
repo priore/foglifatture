@@ -1,10 +1,11 @@
 <script setup>
 // Card «Per iniziare»: checklist di avvio che si spunta da sola leggendo configurazione e fatture.
 // Sparisce quando tutto è fatto, oppure con «Nascondi» (scelta ricordata in questo browser).
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, watch } from 'vue';
 import { api } from '../services/api.js';
 import { capacita } from '../composables/useCapacita.js';
 import { passiDaChiedere, cardVisibile } from '../composables/passiPerIniziare.js';
+import { perIniziareVersione } from '../composables/aggiornaPerIniziare.js';
 
 const CHIAVE_NASCOSTO = 'perIniziareNascosto';
 // Dove lo storage non è accessibile (modalità privata, WebView ristretta) la scelta resta solo in memoria.
@@ -20,6 +21,7 @@ async function carica() {
   try { dati.value = await api.perIniziare(); errore.value = ''; } catch (err) { errore.value = err?.message || 'errore sconosciuto'; } finally { inCaricamento.value = false; }
 }
 onMounted(() => { if (!nascosto.value) carica(); });
+watch(perIniziareVersione, () => { if (!nascosto.value) carica(); });
 
 // Dove il dispositivo non ha il backup automatico il passo non esiste in Impostazioni: non si chiede.
 const passi = computed(() => passiDaChiedere(dati.value?.passi, capacita));

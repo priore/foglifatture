@@ -96,3 +96,28 @@ export function validaDatiFatturaPA({ fornitore, cliente, fattura }, adesso = ne
 
   return { valido: errori.length === 0, errori };
 }
+
+// Campi anagrafici che la fattura richiede e che sono ancora vuoti, in forma strutturata per il popup «Completa i dati».
+// Solo ciò che si può compilare in anagrafica: numero, data, descrizione e importo vengono dalla fattura.
+const CAMPI_FORNITORE = [
+  ['denominazione', 'Nome o ragione sociale'], ['partitaIva', 'Partita IVA'], ['codiceFiscale', 'Codice fiscale'],
+  ['indirizzo', 'Indirizzo'], ['cap', 'CAP'], ['comune', 'Comune'], ['provincia', 'Provincia'],
+];
+const CAMPI_CLIENTE_IT = [
+  ['denominazione', 'Nome o ragione sociale'], ['partitaIva', 'Partita IVA'], ['indirizzo', 'Indirizzo'], ['cap', 'CAP'],
+  ['comune', 'Comune'], ['provincia', 'Provincia'], ['codiceDestinatarioSdi', 'Codice destinatario SDI'],
+];
+// Cliente estero: CAP e provincia non si validano e il codice destinatario non serve.
+const CAMPI_CLIENTE_ESTERO = [['denominazione', 'Nome o ragione sociale'], ['partitaIva', 'Identificativo fiscale'], ['indirizzo', 'Indirizzo'], ['comune', 'Città']];
+
+/**
+ * @returns {{ sezione: 'fornitore'|'cliente', campo: string, etichetta: string }[]}
+ */
+export function campiMancantiFatturaPA({ fornitore, cliente }) {
+  const vuoto = (v) => v == null || String(v).trim() === '';
+  const estero = (cliente?.paese ?? 'IT').toUpperCase() !== 'IT';
+  return [
+    ...CAMPI_FORNITORE.filter(([c]) => vuoto(fornitore?.[c])).map(([campo, etichetta]) => ({ sezione: 'fornitore', campo, etichetta })),
+    ...(estero ? CAMPI_CLIENTE_ESTERO : CAMPI_CLIENTE_IT).filter(([c]) => vuoto(cliente?.[c])).map(([campo, etichetta]) => ({ sezione: 'cliente', campo, etichetta })),
+  ];
+}

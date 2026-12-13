@@ -3,6 +3,7 @@ import { ref, watch, onMounted, onBeforeUnmount } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { collegaRouter, gestisciTasto } from './composables/useScorciatoie.js';
 import AppSidebar from './components/common/AppSidebar.vue';
+import PrimaConfigurazione from './components/PrimaConfigurazione.vue';
 import TerminiModal from './components/common/TerminiModal.vue';
 import ConfermaPopup from './components/common/ConfermaPopup.vue';
 import RicercaGlobale from './components/common/RicercaGlobale.vue';
@@ -31,6 +32,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', alTasto, true));
     </div>
     <SceltaArchivioPopup />
     <TerminiModal />
+    <PrimaConfigurazione />
     <ConfermaPopup />
     <RicercaGlobale />
     <PannelloAi />

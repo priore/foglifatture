@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { validaDatiFatturaPA } from './fatturaPaXmlValidator.js';
+import { validaDatiFatturaPA, campiMancantiFatturaPA } from './fatturaPaXmlValidator.js';
 
 const fornitore = {
   denominazione: 'Mario Rossi', partitaIva: '11111111111', codiceFiscale: 'RSSMRA80A01H501U',
@@ -53,4 +53,22 @@ test('IBAN in fattura non valido rifiutato per bonifico, ignorato per contanti',
   const pagamento = { modalita: 'MP05', iban: 'IT61X0542811101000000123456' };
   assert.match(validaDatiFatturaPA({ fornitore, cliente, fattura: { ...fattura, pagamento } }).errori.join(';'), /IBAN/);
   assert.equal(validaDatiFatturaPA({ fornitore, cliente, fattura: { ...fattura, pagamento: { ...pagamento, modalita: 'MP01' } } }).valido, true);
+});
+
+test('campiMancantiFatturaPA: anagrafica completa, nessun campo mancante', () => {
+  assert.deepEqual(campiMancantiFatturaPA({ fornitore, cliente }), []);
+});
+
+test('campiMancantiFatturaPA: elenca sezione e campo, ignora spazi vuoti', () => {
+  const r = campiMancantiFatturaPA({ fornitore: { ...fornitore, codiceFiscale: '', cap: '  ' }, cliente: { ...cliente, codiceDestinatarioSdi: null } });
+  assert.deepEqual(r.map((m) => `${m.sezione}.${m.campo}`), ['fornitore.codiceFiscale', 'fornitore.cap', 'cliente.codiceDestinatarioSdi']);
+});
+
+test('campiMancantiFatturaPA: cliente estero non chiede CAP, provincia e codice destinatario', () => {
+  const r = campiMancantiFatturaPA({ fornitore, cliente: { denominazione: 'Acme Ltd', partitaIva: 'GB123', indirizzo: '1 Road', comune: 'London', paese: 'GB' } });
+  assert.deepEqual(r, []);
+});
+
+test('campiMancantiFatturaPA: anagrafica vuota (primo avvio) chiede tutto', () => {
+  assert.equal(campiMancantiFatturaPA({ fornitore: {}, cliente: {} }).length, 14);
 });

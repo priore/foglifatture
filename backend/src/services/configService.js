@@ -124,6 +124,8 @@ const DEFAULT_CONFIG = {
   // Indirizzi BTC dell'operatore proposti come destinazione incasso.
   // Un indirizzo è pubblico ma collegato all'identità fiscale: resta solo in config.json (gitignored).
   walletBtc: [],
+  // true dopo la prima configurazione guidata (conclusa o rimandata): non si ripropone. Opzionale: le configurazioni esistenti ne restano prive.
+  primaConfigurazioneChiusa: false,
   // Indirizzi di controparte etichettati dall'operatore: [{ indirizzo, etichetta, categoria: 'exchange'|'mio-wallet'|'persona' }].
   // Servono a suggerire il tipo (acquisto, ricevuto, trasferimento…) nelle proposte di import BTC. Facoltativo.
   indirizziNoti: [],
@@ -285,8 +287,12 @@ function campoValido(valore, regex) {
 
 export function validaConfig(partialConfig) {
   const errori = [];
-  const piva = (sezione, dati) => {
-    if (dati?.partitaIva !== undefined && !campoValido(dati.partitaIva, REGEX_PIVA)) {
+  const piva = (sezione, dati, estero = false) => {
+    if (dati?.partitaIva === undefined) return;
+    // Cliente estero: identificativo fiscale alfanumerico fino a 28 caratteri (come nel controllo FatturaPA), non undici cifre.
+    if (estero) {
+      if (!campoValido(dati.partitaIva, /^[0-9A-Za-z]{1,28}$/)) errori.push(`${sezione}: identificativo fiscale estero di soli lettere e numeri, fino a 28 caratteri`);
+    } else if (!campoValido(dati.partitaIva, REGEX_PIVA)) {
       errori.push(`${sezione}: Partita IVA deve essere di 11 cifre numeriche`);
     }
   };
@@ -301,7 +307,7 @@ export function validaConfig(partialConfig) {
     const idVisti = new Set();
     partialConfig.clienti.forEach((c, i) => {
       const etichetta = c.denominazione || `#${i + 1}`;
-      piva(`cliente[${etichetta}]`, c);
+      piva(`cliente[${etichetta}]`, c, (c.paese ?? 'IT').toUpperCase() !== 'IT');
       if (c.codiceDestinatarioSdi !== undefined
         && !campoValido(c.codiceDestinatarioSdi, REGEX_CODICE_SDI)) {
         errori.push(`cliente[${etichetta}]: Codice destinatario SDI deve essere di 6 o 7 caratteri alfanumerici`);
@@ -413,6 +419,8 @@ export async function saveConfig(partialConfig) {
     // dati.percorso non passa mai da qui: cambiarlo senza spostare i file lascerebbe
     // config.json a mentire sul percorso reale. Va solo tramite spostaPercorsoDati().
     dati: current.dati,
+    // Solo un booleano vero vale come «chiusa»: un valore di altro tipo non la accende; se non è nominato resta com'è.
+    primaConfigurazioneChiusa: partialConfig.primaConfigurazioneChiusa === undefined ? current.primaConfigurazioneChiusa === true : partialConfig.primaConfigurazioneChiusa === true,
   };
   // Su disco (config.json) le due password restano sempre vuote: risiedono solo nel Keychain.
   // Percorso archivio non cambiato dall'utente (arriva uguale a quello risolto da getConfig): si conserva il valore

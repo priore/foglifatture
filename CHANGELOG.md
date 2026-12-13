@@ -6,6 +6,16 @@ Formato basato su [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/).
 
 ## [Unreleased]
 
+## [1.17.0] - 2026-12-13
+
+### Added
+- **Prima configurazione guidata**
+  - Al primo avvio un messaggio spiega perché serve configurare l'app e quanto ci vuole
+  - Due passi brevi: il primo cliente (con o senza timesheet) e i propri dati (nome e partita IVA)
+  - «Più tardi» è sempre disponibile; la card «Per iniziare» resta per il resto
+- **Completa i dati prima della fattura**
+  - Prima di scaricare l'XML o inviare allo SDI un solo popup chiede i dati anagrafici ancora mancanti, di fornitore e cliente
+
 ## [1.16.0] - 2026-12-10
 
 ### Added

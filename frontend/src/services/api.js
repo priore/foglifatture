@@ -73,6 +73,7 @@ export const api = {
 
   // XML FatturaPA e invio PEC
   urlDownloadXml: (anno, mese, clienteId) => `${BASE_URL}/invoice/${anno}/${mese}/${clienteId}/xml`,
+  datiMancantiFattura: (anno, mese, clienteId) => richiesta(`/invoice/${anno}/${mese}/${clienteId}/dati-mancanti`),
   inviaPec: (anno, mese, clienteId) => richiesta(`/invoice/${anno}/${mese}/${clienteId}/invia-pec`, { method: 'POST' }),
   // Nota di credito TD04
   emettiNotaCredito: (anno, mese, clienteId, dati) =>

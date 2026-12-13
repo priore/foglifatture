@@ -9,6 +9,7 @@ import AiutoTermine from '../components/common/AiutoTermine.vue';
 import SelectField from '../components/common/SelectField.vue';
 import DateField from '../components/common/DateField.vue';
 import ModuloPopup from '../components/common/ModuloPopup.vue';
+import CompletaDatiPopup from '../components/CompletaDatiPopup.vue';
 // Schermata Fatture: calcolo automatico da timesheet, generazione XML FatturaPA,
 // invio PEC. Il calcolo compenso è ricavato dal backend (unica fonte di verità sui totali).
 import { ref, computed, watch, onMounted } from 'vue';
@@ -466,8 +467,29 @@ async function registraPagamentoBtc() {
   }
 }
 
+// Dati anagrafici ancora vuoti: un solo popup prima di scaricare o inviare. Il controllo completo resta quello del backend.
+const popupDati = ref(null); // { mancanti, clienteDenominazione, risolvi }
+async function datiCompleti() {
+  let esito;
+  try { esito = await api.datiMancantiFattura(anno.value, mese.value, clienteId.value); } catch { return true; }
+  if (!esito.mancanti?.length) return true;
+  return new Promise((risolvi) => { popupDati.value = { ...esito, risolvi: (v) => { popupDati.value = null; risolvi(v); } }; });
+}
+
+// Anagrafica appena completata: anteprima e riepilogo d'invio la usano subito, senza ricaricare la pagina.
+async function datiSalvati() {
+  try { config.value = await api.getConfig(); } catch { /* resta quella già letta: il backend ripete il controllo */ }
+  popupDati.value?.risolvi(true);
+}
+
+let inScaricoXml = false;
 async function scaricaXml() {
-  window.open(api.urlDownloadXml(anno.value, mese.value, clienteId.value), '_blank');
+  if (inScaricoXml) return; // un doppio clic non apre due popup «Completa i dati»
+  inScaricoXml = true;
+  try {
+    if (!(await datiCompleti())) return;
+    window.open(api.urlDownloadXml(anno.value, mese.value, clienteId.value), '_blank');
+  } finally { inScaricoXml = false; }
 }
 
 // L'ultima ricevuta (ricevuteSdi è ordinata più recente prima) è una notifica di
@@ -498,6 +520,7 @@ async function inviaPec() {
   if (inConfermaInvio || inviandoPec.value) return;
   inConfermaInvio = true;
   try {
+    if (!(await datiCompleti())) return;
     if (ultimoScarto.value) {
       const motivo = ultimoScarto.value.errori?.[0]?.descrizione ?? 'motivo non disponibile';
       if (!(await chiediConferma(`La fattura è stata scartata da SDI (${motivo}).\n\nReinviare con un nuovo numero di invio?`, { titolo: 'Fattura scartata', ok: 'Reinvia' }))) return;
@@ -1047,6 +1070,7 @@ onMounted(() => { caricaSequenza(); return caricaPagina(); });
         </div>
       </div>
     </div>
+    <CompletaDatiPopup v-if="popupDati" :mancanti="popupDati.mancanti" :cliente-id="clienteId" :cliente-denominazione="popupDati.clienteDenominazione" :cliente-estero="popupDati.clienteEstero" @salvato="datiSalvati" @chiudi="popupDati.risolvi(false)" />
   </div>
 </template>
 

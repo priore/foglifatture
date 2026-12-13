@@ -3,11 +3,11 @@ import { ref, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { api } from '../../services/api.js';
 import { sceltaPendente } from '../../composables/useSceltaArchivio.js';
+import { termini } from '../../composables/useTermini.js';
 
 // Modale bloccante: finché i termini correnti non sono accettati. Non copre /privacy,
 // dove i termini si possono leggere per intero.
 const route = useRoute();
-const termini = ref(null);
 const spuntato = ref(false);
 const spuntatoSpecifica = ref(false);
 const errore = ref('');

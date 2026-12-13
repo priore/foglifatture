@@ -44,14 +44,14 @@ async function davantiAlSandbox(amb, rotteExtra) {
 }
 
 // `extra`: route reali in più del sandbox (vedi creaAmbiente). `rotteExtra`: [[percorso, router]] montate davanti al sandbox. `scriptIniziale`: eseguito in ogni pagina prima del suo codice.
-export async function avviaUi({ terminiAccettati = true, viewport = { width: 1280, height: 900 }, rotteExtra, scriptIniziale, accettaUscita = false, extra } = {}) {
+export async function avviaUi({ terminiAccettati = true, viewport = { width: 1280, height: 900 }, scala = 1, rotteExtra, scriptIniziale, accettaUscita = false, extra, conModello = true } = {}) {
   const amb = await creaAmbiente({ statico: true, extra });
   const davanti = rotteExtra ? await davantiAlSandbox(amb, rotteExtra) : null;
   const base = davanti?.base ?? amb.base;
-  const modello = await popolaModello(amb);
+  const modello = conModello ? await popolaModello(amb) : null; // `conModello: false` = archivio nuovo, come al primo avvio
   if (terminiAccettati) await amb.api('POST', '/api/termini/accetta', { approvazioneSpecifica: true });
   const browser = await chromium.launch({ executablePath: eseguibileChromium() });
-  const contesto = await browser.newContext({ viewport, acceptDownloads: true });
+  const contesto = await browser.newContext({ viewport, deviceScaleFactor: scala, acceptDownloads: true });
   // Sandbox di rete: il browser non esce mai verso servizi esterni (es. quotazioni BTC); le richieste
   // esterne ricevono 503 con CORS aperto, così la UI esercita il proprio ramo «servizio non disponibile».
   await contesto.route((url) => !['127.0.0.1', 'localhost'].includes(url.hostname), (route) => route.fulfill({

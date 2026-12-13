@@ -7,7 +7,7 @@ import { registraNumero } from '../services/numerazioneService.js';
 import { previsioneSoglia, tutteLeFattureRisolte, ricaviAnnoCassa } from '../services/forfettarioService.js';
 import { regoleAnno } from '../services/regoleFiscaliService.js';
 import { generaXmlFatturaPA, generaNomeFileXml } from '../services/fatturaPaXmlGenerator.js';
-import { validaDatiFatturaPA, eUfficioPA, ERRORE_CLIENTE_PA } from '../services/fatturaPaXmlValidator.js';
+import { validaDatiFatturaPA, campiMancantiFatturaPA, eUfficioPA, ERRORE_CLIENTE_PA } from '../services/fatturaPaXmlValidator.js';
 import { costruisciPagamento, normalizzaRate } from '../lib/pagamento.js';
 import { trattamentoCliente } from '../services/clienteEsteroService.js';
 import { inviaFatturaViaPec } from '../services/pecService.js';
@@ -337,6 +337,14 @@ function ultimoProgressivoONuovo(invoice) {
   const ultimo = invoice.invii?.at(-1)?.progressivoInvio;
   return ultimo ?? null;
 }
+
+// Dati anagrafici ancora vuoti che bloccano XML e invio: la vista li chiede in un solo popup prima di scaricare o inviare.
+invoiceRoutes.get('/:anno/:mese/:clienteId/dati-mancanti', async (req, res) => {
+  const config = await getConfig();
+  const cliente = risolviCliente(config, req.params.clienteId);
+  if (!cliente) return clienteNonTrovato(res);
+  res.json({ clienteDenominazione: cliente.denominazione, clienteEstero: (cliente.paese ?? 'IT').toUpperCase() !== 'IT', mancanti: campiMancantiFatturaPA({ fornitore: config.fornitore, cliente }) });
+});
 
 // Genera l'XML FatturaPA della fattura già salvata e lo restituisce come download.
 // Rispecchia l'ultimo tentativo di invio già effettuato (stesso ProgressivoInvio/nome
