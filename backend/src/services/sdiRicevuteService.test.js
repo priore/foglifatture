@@ -176,3 +176,21 @@ test('esito SDI scritto nella fattura: ha priorità sui file locali e riempie la
   const config = { fornitore, sdi: { percorsoArchivio: '/nonexistent-archivio' } };
   assert.deepEqual(await statoSdiFattura({ invii }, config), { stato: 'accettata', data: esitoSdi.data });
 });
+
+test('mancata consegna (MC) e attestazione (AT): la fattura è emessa, la scheda è accettata e non resta in attesa', async () => {
+  const { raggruppaCronologia, statoSdiFattura } = await import('./sdiRicevuteService.js');
+  const fornitore = { partitaIva: '01234567890' };
+  const invii = [{ anno: 2026, mese: 5, clienteId: 'c1', progressivoInvio: '00005', dataInvio: '2026-05-01T10:00:00Z', esito: 'inviata' }];
+  const [scheda] = raggruppaCronologia(invii, [{ nomeFile: 'IT01234567890_00005_MC_001.xml', tipo: 'MC', data: '2026-05-01T11:00:00Z' }], fornitore);
+  assert.equal(scheda.stato, 'accettata');
+  const [at] = raggruppaCronologia(invii, [{ nomeFile: 'IT01234567890_00005_AT_001.xml', tipo: 'AT', data: '2026-05-11T11:00:00Z' }], fornitore);
+  assert.equal(at.stato, 'accettata');
+  // Dato salvato dalla 1.15 alla 1.17: «scartata» con tipo MC, letto come accettata (tipo conservato).
+  const vecchia = { invii: [{ ...invii[0], esitoSdi: { stato: 'scartata', tipo: 'MC', data: '2026-05-01T11:00:00Z' } }] };
+  assert.deepEqual(await statoSdiFattura(vecchia, { fornitore }), { stato: 'accettata', data: '2026-05-01T11:00:00Z' });
+  const [conVecchia] = raggruppaCronologia(vecchia.invii, [], fornitore);
+  assert.equal(conVecchia.stato, 'accettata');
+  // Un vero scarto resta scarto.
+  const scarto = { invii: [{ ...invii[0], esitoSdi: { stato: 'scartata', tipo: 'NS', data: '2026-05-01T11:00:00Z' } }] };
+  assert.equal((await statoSdiFattura(scarto, { fornitore, sdi: { percorsoArchivio: '/percorso/inesistente' } })).stato, 'scartata');
+});

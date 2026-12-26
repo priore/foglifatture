@@ -1,6 +1,7 @@
 // Trattamento IVA per clienti esteri (UE e extra-UE).
 // Fonti: DPR 633/72 art. 7-ter (prestazioni B2B), art. 7-septies (prestazioni a privati extra-UE),
 // art. 21 c. 4 (termine emissione entro il 15 del mese successivo).
+// Dal 1/1/2027: D.Lgs. 10/2026 (TU IVA) art. 17, 22, 72 c. 4; le diciture sono in regole.clientiEsteri.tuIva.
 //
 // Regole applicate (regime forfettario, libero professionista):
 //   - B2B UE (azienda UE):       N2.1 + dicitura inversione contabile + Intrastat trimestrale
@@ -15,15 +16,18 @@
 /**
  * @param {object} cliente - dati cliente da config (paese, tipo, servizi7Septies)
  * @param {object} regole  - pacchetto regole anno da regoleFiscaliService.regoleAnno()
+ * @param {string} [dataFattura] - YYYY-MM-DD di emissione: dal `tuIva.dal` valgono le diciture del Testo unico IVA
  * @returns {{ estero: boolean, natura: string, causali: string[], intrastat: boolean }}
  */
-export function trattamentoCliente(cliente, regole) {
+export function trattamentoCliente(cliente, regole, dataFattura) {
   const paese = (cliente.paese ?? 'IT').toUpperCase();
   const tipo = cliente.tipo ?? 'azienda';
   const servizi7Septies = cliente.servizi7Septies ?? false;
 
   const paesiUe = regole.clientiEsteri?.paesiUe ?? [];
-  const diciture = regole.clientiEsteri?.diciture ?? {};
+  const tuIva = regole.clientiEsteri?.tuIva;
+  const inTuIva = tuIva && dataFattura && dataFattura >= tuIva.dal;
+  const diciture = (inTuIva ? tuIva.diciture : regole.clientiEsteri?.diciture) ?? {};
   const causulaForFettario = regole.fatturaPa?.causulaForFettario;
 
   // Cliente italiano: trattamento standard forfettario, nessuna modifica

@@ -38,10 +38,14 @@ const ETICHETTE = {
   'in-attesa': ['In attesa di SDI', 'wait'],
 };
 
+// Mancata consegna o attestazione di trasmissione: lo SDI ha accettato il file ma non l'ha recapitato, la fattura è emessa.
+const nonRecapitata = (i) => i.stato === 'accettata' && ['MC', 'AT'].includes(i.ricevute.at(-1)?.tipo);
+const nomeStato = (i) => (nonRecapitata(i) ? 'Emessa, non recapitata' : ETICHETTE[i.stato][0]);
+
 // Tre tappe: invio PEC, prima risposta SDI, esito finale.
 function tappe(i) {
   const prima = i.ricevute[0];
-  const esito = { accettata: ['ok', 'Accettata'], scartata: ['ko', 'Scartata'] }[i.stato];
+  const esito = { accettata: ['ok', nonRecapitata(i) ? 'Non recapitata' : 'Accettata'], scartata: ['ko', 'Scartata'] }[i.stato];
   return [
     { stato: i.stato === 'errore-invio' ? 'ko' : 'ok', nome: i.stato === 'errore-invio' ? 'Invio fallito' : 'Inviata', data: i.dataInvio },
     { stato: prima ? 'ok' : (i.stato === 'in-attesa' ? 'now' : ''), nome: 'Risposta SDI', data: prima?.data },
@@ -109,7 +113,7 @@ function formatta(data) {
         <article v-for="i in archivioPagina" :key="`${i.clienteId}-${i.progressivoInvio}`" class="card cp-scheda cp-compatta">
           <div class="cp-top">
             <strong>Fattura {{ i.mese }}/{{ i.anno }} · progr. {{ i.progressivoInvio }}</strong>
-            <span class="cp-stato" :class="ETICHETTE[i.stato][1]">{{ ETICHETTE[i.stato][0] }}</span>
+            <span class="cp-stato" :class="ETICHETTE[i.stato][1]">{{ nomeStato(i) }}</span>
           </div>
           <ol class="cp-tappe">
             <li v-for="t in tappe(i)" :key="t.nome" :class="t.stato">

@@ -155,7 +155,7 @@ async function aiutamiCapire7Septies() {
     <!-- Avviso VIES per aziende UE -->
     <div v-if="clienteEstero && modelValue.tipo === 'azienda' && ['AT','BE','BG','CY','CZ','DE','DK','EE','ES','FI','FR','GR','HR','HU','IE','LT','LU','LV','MT','NL','PL','PT','RO','SE','SI','SK'].includes((modelValue.paese ?? '').toUpperCase())" class="field full">
       <small class="note-legal" style="margin-top:4px">
-        Azienda UE: la fattura userà <strong>N2.1 — inversione contabile</strong> (art. 7-ter DPR 633/72). Assicurarsi di essere iscritti al VIES (Impostazioni → Anagrafica fornitore) prima di emettere. Presentare l'elenco Intrastat servizi resi entro il 25 del mese dopo ogni trimestre.
+        Azienda UE: la fattura userà <strong>N2.1 — inversione contabile</strong> (art. 7-ter DPR 633/72; dal 2027 art. 17 D.Lgs. 10/2026). Assicurarsi di essere iscritti al VIES (Impostazioni → Anagrafica fornitore) prima di emettere. Presentare l'elenco Intrastat servizi resi entro il 25 del mese dopo ogni trimestre.
       </small>
     </div>
 
@@ -163,7 +163,7 @@ async function aiutamiCapire7Septies() {
     <div v-if="mostraServizi7Sep" class="field full">
       <div style="display:flex;align-items:center;gap:8px">
         <input id="servizi-7-septies" type="checkbox" v-model="modelValue.servizi7Septies" class="checkbox-app">
-        <label for="servizi-7-septies" style="margin:0">Prestazioni rientranti nell'art. 7-septies DPR 633/72 (consulenza, elaborazione dati, pubblicità, cessione software, ecc.)</label>
+        <label for="servizi-7-septies" style="margin:0">Prestazioni rientranti nell'art. 7-septies DPR 633/72, dal 2027 art. 22 D.Lgs. 10/2026 (consulenza, elaborazione dati, pubblicità, cessione software, ecc.)</label>
       </div>
       <small class="note-legal" style="margin-top:4px;display:block">Se spuntato, la fattura a questo cliente privato extra-UE userà N2.1 + dicitura "non soggetta". Altrimenti trattamento ordinario forfettario (N2.2).</small>
       <div style="display:flex;justify-content:flex-end;margin-top:6px">

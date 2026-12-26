@@ -42,7 +42,7 @@ onMounted(async () => { termini.value = await api.getTermini().catch(() => null)
             <tr><td>Fatture emesse</td><td>Numero, data, importo, descrizione, XML FatturaPA</td><td>Adempimento fiscale, invio a SDI, storico</td></tr>
             <tr><td>Credenziali PEC</td><td>Indirizzo, password casella PEC (SMTP/IMAP)</td><td>Invio fatture a SDI e ricezione ricevute di consegna/esito</td></tr>
             <tr><td>Ricevute SDI</td><td>Notifiche di consegna/scarto/esito (RC/NS/MC/NE/EC/DT/AT)</td><td>Verifica dell'esito di consegna delle fatture</td></tr>
-            <tr v-if="desktop()"><td>Credenziali Google OAuth</td><td>Client ID/secret, email autorizzata</td><td>Accesso protetto all'app (whitelist di una sola email)</td></tr>
+            <tr v-if="desktop()"><td>Credenziali Google OAuth</td><td>Client ID/secret, email autorizzate</td><td>Accesso protetto all'app (solo gli indirizzi email autorizzati)</td></tr>
             <tr><td>Chiave API Gemini (opzionale)</td><td>API key</td><td>Ricerca automatica del codice ATECO durante la configurazione iniziale</td></tr>
           </tbody>
         </table>

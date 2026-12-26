@@ -10,11 +10,28 @@ const REGOLE = {
       azAziendaExtraUe: 'Operazione non soggetta ad IVA ai sensi dell\'art. 7-ter del DPR 633/72.',
       privExtraUeSepties: 'Operazione non soggetta ad IVA ai sensi dell\'art. 7-septies del DPR 633/72.',
     },
+    tuIva: {
+      dal: '2027-01-01',
+      diciture: {
+        azAziendaUe: 'Operazione non soggetta ad IVA ai sensi dell\'art. 17 del D.Lgs. 10/2026. Inversione contabile.',
+        azAziendaExtraUe: 'Operazione non soggetta ad IVA ai sensi dell\'art. 17 del D.Lgs. 10/2026.',
+        privExtraUeSepties: 'Operazione non soggetta ad IVA ai sensi dell\'art. 22 del D.Lgs. 10/2026.',
+      },
+    },
   },
   fatturaPa: { codiciNaturaIva: { forfettario: 'N2.2', invertContabile: 'N2.1', nonSoggetta: 'N2.1' } },
 };
 
 describe('trattamentoCliente', () => {
+  test('diciture TU IVA solo dal 2027-01-01', () => {
+    const c = { paese: 'DE', tipo: 'azienda' };
+    assert.ok(trattamentoCliente(c, REGOLE, '2026-12-31').causali[0].includes('633/72'));
+    assert.ok(trattamentoCliente(c, REGOLE, '2027-01-01').causali[0].includes('art. 17 del D.Lgs. 10/2026'));
+    assert.ok(trattamentoCliente(c, REGOLE).causali[0].includes('633/72'));
+    const p = { paese: 'US', tipo: 'privato', servizi7Septies: true };
+    assert.ok(trattamentoCliente(p, REGOLE, '2027-03-01').causali[0].includes('art. 22'));
+  });
+
   test('cliente IT → estero false, N2.2, no intrastat', () => {
     const t = trattamentoCliente({ paese: 'IT', tipo: 'azienda' }, REGOLE);
     assert.equal(t.estero, false);

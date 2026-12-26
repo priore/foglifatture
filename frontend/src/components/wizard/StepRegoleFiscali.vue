@@ -348,8 +348,8 @@ async function apriEstratto(fonte) {
         <div v-if="statoMon" class="pannello monitoraggio-panel">
           <div class="pannello-header">
             <h2 class="pannello-titolo">Monitoraggio fonti normative</h2>
-            <span v-if="statoMon.fonteCambiate?.length > 0" class="badge badge-warn">{{ statoMon.fonteCambiate.length }} fonte{{ statoMon.fonteCambiate.length > 1 ? ' modificate' : ' modificata' }}</span>
-            <span v-else-if="statoMon.proposte?.length > 0" class="badge badge-proposta">{{ statoMon.proposte.length }} proposta{{ statoMon.proposte.length > 1 ? 'e' : '' }} AI</span>
+            <span v-if="statoMon.fonteCambiate?.length > 0" class="badge badge-warn">{{ statoMon.fonteCambiate.length }} {{ statoMon.fonteCambiate.length > 1 ? 'fonti modificate' : 'fonte modificata' }}</span>
+            <span v-else-if="statoMon.proposte?.length > 0" class="badge badge-proposta">{{ statoMon.proposte.length }} {{ statoMon.proposte.length > 1 ? 'proposte' : 'proposta' }} AI</span>
             <span v-else class="badge badge-ok">Nessuna modifica rilevata</span>
           </div>
           <p class="mon-desc">

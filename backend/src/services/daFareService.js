@@ -6,6 +6,7 @@ import { listF24 } from './f24StateService.js';
 import { statoUltimoBackup } from './backupService.js';
 import { getConfig } from './configService.js';
 import { logger } from '../lib/logger.js';
+import { esitoNormalizzato } from '../lib/esitoSdi.js';
 
 // File illeggibile: «Da fare» lo salta ma lascia traccia nel log (altrimenti la voce sparirebbe senza segnale).
 const saltato = (cosa, m, err) => {
@@ -55,20 +56,22 @@ export function calcolaDaFare({ adesso = new Date(), mesiConOre = [], fatture = 
   // registrati nella fattura: nessuna lettura dell'archivio ricevute e nessuna scrittura.
   const statoInvio = (i) => {
     if (i.esito === 'errore-invio') return 'errore-invio';
-    if (i.esitoSdi?.stato === 'scartata') return 'scartata';
-    if (i.esitoSdi) return null;
+    const esito = esitoNormalizzato(i.esitoSdi);
+    if (esito?.stato === 'scartata') return 'scartata';
+    if (esito) return null;
     const trascorso = new Date(adesso).getTime() - new Date(i.dataInvio).getTime();
     // Data di invio mancante o illeggibile: non si può escludere il problema, si segnala.
     return !Number.isFinite(trascorso) || trascorso > ATTESA_LUNGA_MS ? 'senza ricevuta' : null;
   };
   const daRisolvere = fatture
-    .map((f) => ({ f, stato: f.invii?.length ? statoInvio(f.invii.at(-1)) : null }))
+    // Un invio già accettato (anche non recapitato) vale per la fattura: un reinvio scartato come duplicato non va risolto.
+    .map((f) => ({ f, stato: f.invii?.length && !f.invii.some((i) => esitoNormalizzato(i.esitoSdi)?.stato === 'accettata') ? statoInvio(f.invii.at(-1)) : null }))
     .filter((x) => x.stato)
     .map(({ f, stato }) => voce(f, { numero: f.numero, stato }));
 
   // Una fattura mai inviata, scartata o con invio fallito non è stata emessa davvero: non si chiede di incassarla (è già tra le altre voci).
   // Se un altro invio non è fallito né scartato (anche ancora senza esito) la fattura vale come emessa, anche se un rinvio è fallito.
-  const consegnataPrima = (f) => (f.invii ?? []).some((i) => (i.esito ?? 'inviata') === 'inviata' && i.esitoSdi?.stato !== 'scartata');
+  const consegnataPrima = (f) => (f.invii ?? []).some((i) => (i.esito ?? 'inviata') === 'inviata' && esitoNormalizzato(i.esitoSdi)?.stato !== 'scartata');
   const perChiave = new Map(fatture.map((f) => [chiave(f), f]));
   const nonEmesse = new Set([...daInviare, ...daRisolvere.filter((v) => ['scartata', 'errore-invio'].includes(v.stato))]
     .map(chiave).filter((k) => !consegnataPrima(perChiave.get(k) ?? {})));

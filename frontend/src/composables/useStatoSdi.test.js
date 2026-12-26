@@ -22,7 +22,8 @@ test('tappa iniziale: senza fattura Prepara, scarto o attesa Emetti, incasso o f
   assert.equal(tappaPerStato({ invii: [] }), 1);
   assert.equal(tappaPerStato({ invii: [{}] }), 1, 'inviata in attesa: si resta su Emetti');
   assert.equal(tappaPerStato({ invii: [{}] }, [{ tipo: 'NS' }]), 1, 'scartata: Emetti, dove si reinvia');
-  assert.equal(tappaPerStato({ invii: [{}] }, [{ tipo: 'MC' }]), 1);
+  assert.equal(tappaPerStato({ invii: [{}] }, [{ tipo: 'MC' }]), 2, 'mancata consegna: fattura emessa, si va su Incassa');
+  assert.equal(tappaPerStato({ invii: [{}] }, [{ tipo: 'AT' }]), 2);
   assert.equal(tappaPerStato({ invii: [{}] }, [{ tipo: 'RC' }]), 2);
   assert.equal(tappaPerStato({ importataDaStorico: true }), 2);
   assert.equal(tappaPerStato({ invii: [], pagamenti: [{}] }), 2);
@@ -45,4 +46,15 @@ test('date illeggibili: la ricevuta resta valida (nessuno scarto nascosto per er
   const ns = { tipo: 'NS', data: 'non-una-data' };
   assert.equal(ricevutaAttuale({ invii: [{ dataInvio: '2026-03-03T09:00:00Z' }] }, [ns]), ns);
   assert.equal(ricevutaAttuale({ invii: [{}] }, [{ tipo: 'NS', data: '2026-03-02T10:00:00Z' }]).tipo, 'NS');
+});
+
+test('scarto per duplicato dopo una ricevuta di accettazione: la fattura resta emessa', () => {
+  const f = { invii: [{ dataInvio: '2026-05-01T10:00:00Z' }, { dataInvio: '2026-05-02T10:00:00Z' }] };
+  const ricevute = [{ tipo: 'NS', data: '2026-05-02T11:00:00Z' }, { tipo: 'MC', data: '2026-05-01T11:00:00Z' }];
+  assert.match(descriviStatoSdi(f, ricevute), /Non recapitata .* comunque emessa/);
+  assert.equal(tappaPerStato(f, ricevute), 2);
+});
+
+test('AT: trasmessa ma non recapitata, la fattura è emessa', () => {
+  assert.match(descriviStatoSdi({ invii: [{}] }, [{ tipo: 'AT' }]), /non recapitata .* comunque emessa/);
 });

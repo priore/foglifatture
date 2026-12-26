@@ -1,4 +1,4 @@
-// Autenticazione Google OAuth2 per singolo utente (whitelist di una sola email).
+// Autenticazione Google OAuth2 per singolo utente (un operatore, whitelist di uno o più indirizzi email).
 // Se GOOGLE_CLIENT_ID/SECRET non sono configurati, il login è disattivato e ogni
 // richiesta viene considerata autenticata: serve per poter aprire le Impostazioni
 // la primissima volta e inserire le credenziali senza restare fuori dall'app.

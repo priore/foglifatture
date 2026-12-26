@@ -78,7 +78,7 @@ export function primoGiornoLavorativo(anno, mese, giorno) {
 // (persona fisica, no dipendenti): imposta sostitutiva (termini IRPEF ordinari) e INPS.
 // Scadenze Intrastat servizi resi trimestrale: 25 del mese dopo il trimestre.
 // Aggiunta solo se il fornitore è iscritto al VIES e ha fatturato ad aziende UE nell'anno.
-// (DPR 633/72 art. 50 c. 6, D.Lgs. 18/2010)
+// (DL 331/93 art. 50 c. 6, D.Lgs. 18/2010; dal 2027 D.Lgs. 10/2026 art. 101)
 export function scadenzeIntrastatAnno(anno) {
   return [
     { data: primoGiornoLavorativo(anno, 4, 25), tipo: 'Intrastat servizi resi', descrizione: `I trim. ${anno}: elenco riepilogativo servizi resi a soggetti passivi UE` },

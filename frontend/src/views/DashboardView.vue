@@ -1,6 +1,7 @@
 <script setup>
 import { annoSelezionato } from '../composables/useAnnoSelezionato.js';
 import { registro } from '../registroEstensioni.js';
+import { etichettaFonteScadenze } from '../composables/fonteScadenze.js';
 import SelectField from '../components/common/SelectField.vue';
 import DateField from '../components/common/DateField.vue';
 // Dashboard regime forfettario: compenso cumulato annuo vs soglia, previsione imposta,
@@ -47,6 +48,7 @@ const fattureAperte = ref([]);
 const scadenzeFiscali = ref([]);
 const scadenzeCaricate = ref(false); // senza risposta non si può dire «nessuna scadenza»
 const fonteScadenzeFiscali = ref('base');
+const etichettaFonte = computed(() => etichettaFonteScadenze(fonteScadenzeFiscali.value));
 const statoRegoleFiscali = ref(null);
 const accantonamento = ref(null);
 async function carica() {
@@ -514,7 +516,7 @@ function ripristinaLayout() {
             @keydown.alt.up.prevent="spostaConTastiera('scadenze-fiscali', -1)" @keydown.alt.down.prevent="spostaConTastiera('scadenze-fiscali', 1)"
           >
             <span class="card-head-titolo"><span class="maniglia-card">⋮⋮</span><h2>Scadenze fiscali</h2></span>
-            <span v-if="fonteScadenzeFiscali !== 'base'" class="badge-fonte" :title="`Proroghe/importi verificati via ${fonteScadenzeFiscali === 'claude' ? 'Claude' : 'Gemini'} con ricerca web`">verificato via {{ fonteScadenzeFiscali === 'claude' ? 'Claude' : 'Gemini' }}</span>
+            <span v-if="etichettaFonte" class="badge-fonte" :title="etichettaFonte.titolo">{{ etichettaFonte.testo }}</span>
           </div>
           <div class="card-body" style="display:flex;flex-direction:column;flex:1">
             <p v-if="!scadenzeFiscali.length" class="note-legal">Nessuna scadenza nota.</p>

@@ -500,7 +500,7 @@ const ultimoScarto = computed(() => { const r = ricevutaAttuale(fatturaGenerata.
 // Fattura accettata dallo SDI: emessa e non più modificabile per legge (Circolare
 // Agenzia Entrate 13/E/2018). Stesso criterio del backend in invoiceRoutes.js.
 const fatturaAccettataSdi = computed(() =>
-  fatturaGenerata.value?.importataDaStorico || TIPI_ACCETTAZIONE_SDI.has(ricevuteSdi.value[0]?.tipo)
+  fatturaGenerata.value?.importataDaStorico || ricevuteSdi.value.some((r) => TIPI_ACCETTAZIONE_SDI.has(r.tipo))
 );
 
 // Riepilogo mostrato prima di ogni invio allo SDI: l'invio è un atto fiscale e non si ritira.
@@ -527,10 +527,7 @@ async function inviaPec() {
     }
     // Già inviata: un secondo invio non parte mai in silenzio (l'accettata ha il pulsante disattivato).
     if (fatturaGenerata.value?.invii?.length && !ultimoScarto.value) {
-      const mancata = ricevutaAttuale(fatturaGenerata.value, ricevuteSdi.value)?.tipo === 'MC';
-      const testo = mancata
-        ? 'Lo SDI non è riuscito a recapitare la fattura, ma per lo SDI è comunque emessa e il cliente la trova nel suo cassetto fiscale: avvisalo. Un nuovo invio con lo stesso numero verrebbe scartato come duplicato e consumerebbe un altro progressivo di trasmissione.\n\nInviarla comunque?'
-        : 'Questa fattura risulta già inviata allo SDI e aspetta ancora l\'esito.\n\nInviarla di nuovo?';
+      const testo = 'Questa fattura risulta già inviata allo SDI e aspetta ancora l\'esito.\n\nInviarla di nuovo?';
       if (!(await chiediConferma(testo, { titolo: 'Fattura già inviata', ok: 'Invia di nuovo' }))) return;
     }
     const riepilogo = riepilogoInvioSdi(fatturaGenerata.value);

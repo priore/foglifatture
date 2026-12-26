@@ -159,7 +159,7 @@ function selezionaCodice(codice) {
               <input id="iscritto-vies" type="checkbox" v-model="modelValue.iscrittoVies" class="checkbox-app">
               <label for="iscritto-vies" style="margin:0">Iscritto al VIES (necessario per fatturare con inversione contabile ad aziende UE)</label>
             </div>
-            <small class="note-legal" style="margin-top:4px">L'iscrizione al VIES consente di applicare la non imponibilità IVA (art. 7-ter DPR 633/72) alle prestazioni verso aziende UE. Senza iscrizione compare un avviso in bozza fattura ma non viene bloccata l'emissione.</small>
+            <small class="note-legal" style="margin-top:4px">L'iscrizione al VIES consente di applicare la non imponibilità IVA (art. 7-ter DPR 633/72; dal 2027 art. 17 D.Lgs. 10/2026) alle prestazioni verso aziende UE. Senza iscrizione compare un avviso in bozza fattura ma non viene bloccata l'emissione.</small>
           </div>
         </div>
       </div>

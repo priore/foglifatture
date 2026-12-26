@@ -15,6 +15,7 @@ import { messaggioPerCodice } from './scartoSuggerimenti.js';
 import { generaNomeFileXml } from './fatturaPaXmlGenerator.js';
 import { radiceXml, RADICE_RICEVUTA } from './importZipService.js';
 import { listMesiFatturati, getInvoice, saveInvoice } from './invoiceService.js';
+import { esitoNormalizzato } from '../lib/esitoSdi.js';
 
 // Finestra massima di attesa risposta SDI dopo un invio: passato questo tempo dall'ultimo
 // invio di una fattura, si considera l'esito "in ritardo" e non più motivo per continuare
@@ -382,8 +383,11 @@ export async function listaRicevutePerFattura(percorsoArchivio, prefissoNomeFile
 
 // Tipi di ricevuta che equivalgono ad accettazione della fattura da parte dello SDI
 // (RC/DT: accettata dal sistema; EC: esito accettato dal committente, già filtrato da
-// risolviSottocartella/esitoNotificaEsito in fase di archiviazione).
-const TIPI_ACCETTAZIONE = new Set(['RC', 'DT', 'EC']);
+// risolviSottocartella/esitoNotificaEsito in fase di archiviazione; MC/AT: il file ha superato i
+// controlli e lo SDI l'ha messo a disposizione del cliente, ma non è riuscito a recapitarlo: la
+// fattura è emessa, `tipo` distingue il caso).
+const TIPI_ACCETTAZIONE = new Set(['RC', 'DT', 'EC', 'MC', 'AT']);
+
 
 /**
  * Stato SDI corrente di una fattura. Ha priorità l'esito scritto nell'ultimo invio
@@ -401,15 +405,19 @@ export async function statoSdiFattura(invoice, config) {
 
   const invii = invoice?.invii ?? [];
   if (invii.length === 0) return { stato: 'in-attesa', data: null };
-  const registrato = invii.at(-1).esitoSdi;
-  if (registrato?.stato) return { stato: registrato.stato, data: registrato.data ?? null };
+  // Un invio già accettato (anche non recapitato) vale per tutta la fattura: un reinvio successivo è scartato dallo SDI come duplicato.
+  const accettato = invii.map((i) => esitoNormalizzato(i.esitoSdi)).find((e) => e?.stato === 'accettata');
+  const registrato = accettato ?? esitoNormalizzato(invii.at(-1).esitoSdi);
+  // Uno scarto registrato può essere un reinvio duplicato di una fattura accettata solo nei file locali: si controllano anche quelli.
+  if (registrato?.stato && registrato.stato !== 'scartata') return { stato: registrato.stato, data: registrato.data ?? null };
 
   const perProgressivo = await Promise.all(invii.map(({ progressivoInvio }) => {
     const prefisso = generaNomeFileXml(config.fornitore, progressivoInvio).replace(/\.xml$/i, '');
     return listaRicevutePerFattura(config.sdi.percorsoArchivio, prefisso);
   }));
   const tutte = perProgressivo.flat().sort((a, b) => b.data.localeCompare(a.data));
-  const ultima = tutte.find((r) => TIPI_ACCETTAZIONE.has(r.tipo) || r.tipo === 'NS');
+  const ultima = tutte.find((r) => TIPI_ACCETTAZIONE.has(r.tipo)) ?? tutte.find((r) => r.tipo === 'NS');
+  if (registrato?.stato && !TIPI_ACCETTAZIONE.has(ultima?.tipo)) return { stato: registrato.stato, data: registrato.data ?? null };
   if (!ultima) return { stato: 'in-attesa', data: null };
   return { stato: TIPI_ACCETTAZIONE.has(ultima.tipo) ? 'accettata' : 'scartata', data: ultima.data };
 }
@@ -466,7 +474,7 @@ function valutaInvio(invio, ricevute, fornitore) {
   const prefisso = `${generaNomeFileXml(fornitore, invio.progressivoInvio).replace(/\.xml$/i, '')}_`;
   const proprie = ricevute.filter((r) => r.nomeFile.startsWith(prefisso))
     .sort((a, b) => a.data.localeCompare(b.data));
-  const ultima = [...proprie].reverse().find((r) => TIPI_ACCETTAZIONE.has(r.tipo) || r.tipo === 'NS' || r.tipo === 'MC');
+  const ultima = [...proprie].reverse().find((r) => TIPI_ACCETTAZIONE.has(r.tipo) || r.tipo === 'NS');
   let stato = 'in-attesa';
   if (invio.esito === 'errore-invio') stato = 'errore-invio';
   else if (ultima) stato = TIPI_ACCETTAZIONE.has(ultima.tipo) ? 'accettata' : 'scartata';
@@ -481,13 +489,19 @@ function valutaInvio(invio, ricevute, fornitore) {
  */
 export async function registraEsitiSdi(config) {
   const ricevute = await listaTutteRicevute(config.sdi.percorsoArchivio);
-  if (!ricevute.length) return 0;
   let aggiornati = 0;
   for (const m of await listMesiFatturati()) {
     const fattura = await getInvoice(m.anno, m.mese, m.clienteId);
     let modificata = false;
     for (const invio of fattura?.invii ?? []) {
-      if (invio.esitoSdi || invio.esito === 'errore-invio') continue;
+      // Dato vecchio: mancata consegna salvata come «scartata».
+      if (invio.esitoSdi && esitoNormalizzato(invio.esitoSdi) !== invio.esitoSdi) {
+        invio.esitoSdi = esitoNormalizzato(invio.esitoSdi);
+        modificata = true;
+        aggiornati += 1;
+        continue;
+      }
+      if (invio.esitoSdi || invio.esito === 'errore-invio' || !ricevute.length) continue;
       const { stato, ultima } = valutaInvio(invio, ricevute, config.fornitore);
       if (stato !== 'accettata' && stato !== 'scartata') continue;
       invio.esitoSdi = { stato, tipo: ultima.tipo, data: ultima.data, ...(ultima.errori?.length && { errori: ultima.errori }) };
@@ -511,7 +525,7 @@ export function raggruppaCronologia(invii, ricevute, fornitore) {
     const { stato, proprie, ultima } = valutaInvio(invio, ricevute, fornitore);
     // Esito registrato nella fattura da un altro dispositivo: ha priorità e, senza i file
     // locali, fornisce data ed errori alla scheda.
-    const registrato = invio.esitoSdi?.stato && invio.esito !== 'errore-invio' ? invio.esitoSdi : null;
+    const registrato = invio.esitoSdi?.stato && invio.esito !== 'errore-invio' ? esitoNormalizzato(invio.esitoSdi) : null;
     const ricevuteScheda = proprie.length || !registrato ? proprie : [{ tipo: registrato.tipo, data: registrato.data, errori: registrato.errori }];
     return { ...invio, stato: registrato?.stato ?? stato, ricevute: ricevuteScheda, ultimaRicevuta: ultima ?? null };
   }).sort((a, b) => b.dataInvio.localeCompare(a.dataInvio));
@@ -523,7 +537,14 @@ export function raggruppaCronologia(invii, ricevute, fornitore) {
     if (scheda) scheda.tentativiPrecedenti.push(invio);
     else perFattura.set(chiave, { ...invio, tentativiPrecedenti: [] });
   }
-  return [...perFattura.values()];
+  // Un invio accettato (anche non recapitato) vale per la fattura: un reinvio scartato come duplicato non la riporta tra gli scarti.
+  return [...perFattura.values()].map((scheda) => {
+    if (scheda.stato === 'accettata') return scheda;
+    const accettato = scheda.tentativiPrecedenti.find((t) => t.stato === 'accettata');
+    if (!accettato) return scheda;
+    const { tentativiPrecedenti, ...testa } = scheda;
+    return { ...accettato, tentativiPrecedenti: [testa, ...tentativiPrecedenti.filter((t) => t !== accettato)] };
+  });
 }
 
 async function listaRicevuteArchivio(percorsoArchivio, prefissoNomeFile) {

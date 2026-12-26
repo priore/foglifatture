@@ -168,6 +168,20 @@
     "note": "Artt. 7-ter (territorialità servizi B2B), 7-septies (servizi privati extra-UE), 21 (emissione fattura estera)"
   },
   {
+    "id": "dlgs10-2026",
+    "ente": "Presidenza del Consiglio dei Ministri",
+    "titolo": "D.Lgs. 19 gennaio 2026, n. 10 — Testo unico IVA, artt. 17, 22, 72, 101 (dal 1 gennaio 2027)",
+    "tipo": "decreto",
+    "url": "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.legislativo:2026-01-19;10",
+    "urlDownload": "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.legislativo:2026-01-19;10",
+    "formato": "html",
+    "selettoreContenuto": "body",
+    "file": "testi/dlgs10-2026.txt",
+    "sha256Originale": null,
+    "consultatoIl": "2026-12-14",
+    "note": "Sostituisce DPR 633/72 (artt. 7-ter->17, 7-septies->22, 21->72) e DL 331/93 art. 50->101 dal 1/1/2027 (art. 171). Testo estratto dalla Gazzetta Ufficiale n. 24 del 30-1-2026"
+  },
+  {
     "id": "dl124-2019",
     "ente": "Presidenza del Consiglio dei Ministri",
     "titolo": "DL 26 ottobre 2019, n. 124 — art. 58 (ISA acconti 50/50) e art. 3 (soglia compensazione crediti)",

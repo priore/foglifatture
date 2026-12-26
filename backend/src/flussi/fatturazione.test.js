@@ -54,6 +54,13 @@ test('cliente estero: natura N2.1 e diciture; cliente italiano resta N2.2', asyn
   assert.equal((await inv(1, CLI.it)).corpo.trattamentoEstero, null);
 });
 
+test('cliente estero: diciture del TU IVA solo se la fattura è emessa dal 2027-01-01', async () => {
+  const nuova = await generaFattura(amb, ANNO, 11, CLI.ue, { importo: 100, descrizione: 'x', data: '2027-01-15' });
+  assert.match(nuova.corpo.trattamentoEstero.causali[0], /D\.Lgs\. 10\/2026/);
+  const vecchia = await generaFattura(amb, ANNO, 12, CLI.ue, { importo: 100, descrizione: 'x', data: '2026-12-31' });
+  assert.match(vecchia.corpo.trattamentoEstero.causali[0], /DPR 633\/72/);
+});
+
 test('cliente BTC: clausola di pagamento in BTC congelata sulla fattura', async () => {
   const f = (await inv(1, CLI.btc)).corpo;
   assert.equal(f.pagamentoBtc, true);

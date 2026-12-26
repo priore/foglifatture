@@ -6,6 +6,35 @@ Formato basato su [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/).
 
 ## [Unreleased]
 
+## [1.18.0] - 2026-12-26
+
+### Added
+- **Manuale utente**
+  - Manuale completo del programma, pagina per pagina, con immagini numerate, didascalie e un riferimento di tutti i componenti
+  - Capitolo sulla prima configurazione guidata
+
+### Changed
+- **Testo unico IVA (D.Lgs. 10/2026)**
+  - Dal 1 gennaio 2027 le diciture delle fatture a clienti esteri citano il nuovo testo unico al posto del DPR 633/72
+  - Le fatture emesse fino al 31 dicembre 2026 restano invariate
+
+### Fixed
+- **Scadenze fiscali**
+  - L'etichetta indica il servizio AI che ha risposto: Claude non compare più come Gemini
+  - Le proroghe proposte senza ricerca web (Groq) sono segnate «da confermare»
+- **Login e Privacy**
+  - I testi a schermo indicano che si possono autorizzare più indirizzi email
+- **Mancata consegna e attestazione di trasmissione SDI**
+  - La fattura vale come emessa: nella Cronologia PEC compare «Emessa, non recapitata» e non più «Scartata da SDI» o «In attesa di SDI»
+  - Non è più segnalata come scartata in «Da fare»
+  - Non genera più le notifiche di scarto
+  - Resta tra le fatture da incassare
+  - Non si può più rigenerare e ammette la nota di credito
+  - Un reinvio scartato come duplicato non annulla più la fattura già emessa
+  - I dati già salvati come scartati con mancata consegna sono letti e riscritti come emessi
+- **Monitoraggio fonti normative**
+  - Il contatore delle modifiche mostra i plurali corretti («fonti modificate», «proposte AI»)
+
 ## [1.17.0] - 2026-12-13
 
 ### Added

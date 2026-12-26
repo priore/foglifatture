@@ -140,3 +140,12 @@ test('cliente disattivato: la fattura scaduta resta da incassare, quella mai inv
   const { gruppi } = calcolaDaFare({ adesso: new Date('2025-06-01T10:00:00Z'), fatture: [inviata, mai], disattivati: new Set(['spento']) });
   assert.deepEqual(gruppi.map((g) => [g.tipo, g.voci.map((x) => x.numero)]), [['fatture-scadute', ['1']]]);
 });
+
+test('mancata consegna salvata come scartata da una versione precedente: fattura emessa, non da risolvere e tra le scadute', () => {
+  const r = calcolaDaFare({
+    ...base,
+    fatture: [{ anno: 2026, mese: 2, clienteId: 'c1', numero: '2', nettoAPagare: 100, dataScadenzaPagamento: '2026-06-01', invii: [{ esito: 'inviata', dataInvio: '2026-05-01T10:00:00Z', esitoSdi: { stato: 'scartata', tipo: 'MC' } }] }],
+  });
+  assert.equal(gruppo(r, 'fatture-da-risolvere'), undefined);
+  assert.equal(gruppo(r, 'fatture-scadute')?.voci.length, 1);
+});

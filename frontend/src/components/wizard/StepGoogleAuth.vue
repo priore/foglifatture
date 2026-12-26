@@ -1,5 +1,5 @@
 <script setup>
-// Configurazione del login Google OAuth (whitelist di una sola email).
+// Configurazione del login Google OAuth (whitelist di uno o più indirizzi email).
 // A differenza degli altri step, questi dati vivono in backend/.env (non in
 // config.json) perché sono credenziali di avvio server: servono al processo
 // fin dal boot, prima ancora che l'app carichi qualunque configurazione JSON.
@@ -63,7 +63,7 @@ async function riavvia() {
   <div>
     <h2>Login</h2>
     <p class="note-legal">
-      Login con account Google, whitelist di una sola email. Redirect URI da configurare
+      Login con account Google, consentito solo agli indirizzi email autorizzati. Redirect URI da configurare
       su <strong>Google Cloud Console</strong> (Credenziali → ID client OAuth 2.0):
       <code>http://localhost:1969/auth/google/callback</code>.
       Se lasci Client ID/Secret vuoti, il login resta disattivato e si accede direttamente

@@ -28,6 +28,7 @@ Disponibile anche per iPhone e iPad:
 ## Indice
 
 - [Features](#features)
+- [Manuale utente](#manuale-utente)
 - [Sicurezza](#sicurezza)
 - [Screenshot](#screenshot)
 - [Installazione](#installazione)
@@ -37,6 +38,13 @@ Disponibile anche per iPhone e iPad:
 - [Privacy](PRIVACY.md)
 - [Licenza](#licenza)
 - [Support Development](#support-development)
+
+## Manuale utente
+
+Il [manuale utente](https://github.com/priore/foglifatture/wiki) spiega il programma pagina per pagina:
+
+- **Immagini numerate** — con didascalie e un riferimento di tutti i componenti.
+- **Primi passi** — compresa la prima configurazione guidata.
 
 ## Features
 
@@ -54,6 +62,8 @@ Disponibile anche per iPhone e iPad:
   - "Spiega con AI" sulle variazioni delle regole fiscali anno su anno.
   - "Suggerisci ordine con AI" per l'utilizzo dei crediti F24 con motivazione.
   - Scadenze fiscali: calcolo locale, AI solo per casi particolari come le proroghe.
+    - Solo Gemini e Claude cercano le proroghe sul web.
+    - Le proroghe proposte da altri servizi (per esempio Groq) sono segnate «da confermare».
   - Importi e codici tributo partono verso l'AI solo dopo consenso esplicito (per richiesta o permanente in Impostazioni → AI).
 - **Chat AI da ogni pagina** (voce «Assistente AI» del menu, pannello laterale):
   - Interroga i tuoi dati in linguaggio naturale senza uscire dall'app, con domande suggerite pronte da cliccare.
@@ -86,7 +96,7 @@ Disponibile anche per iPhone e iPad:
 - **Fatturazione a importo libero** — anche senza passare dal timesheet, per fatture a corpo o extra.
   - **Cliente «solo fatture»** — importo sempre libero, senza timesheet né tariffa oraria; la voce Timesheet sparisce dal menu se tutti i clienti attivi sono di questo tipo.
 - **Clienti esteri** — gestione IVA automatica per clienti UE e extra-UE.
-  - Inversione contabile N2.1 (art. 7-ter/7-septies DPR 633/72).
+  - Inversione contabile N2.1 (art. 7-ter/7-septies DPR 633/72; dal 2027 art. 17/22 D.Lgs. 10/2026).
   - XML FatturaPA adattivo: CodiceDestinatario, CAP, IdPaese dal paese del cliente.
   - Scadenze Intrastat trimestrali se iscritto al VIES.
 - **Fatture in valuta estera** — USD, GBP, CHF e altre valute Banca d'Italia; cambio ufficiale recuperato automaticamente e congelato nell'XML FatturaPA.
@@ -188,7 +198,8 @@ Disponibile anche per iPhone e iPad:
   - Copia periodica programmabile.
   - Esportazione manuale protetta da password.
   - Cifratura dei backup a blocchi.
-- **Login opzionale con Google OAuth** — accesso protetto per singolo utente, o app libera in rete locale se non configurato.
+- **Login opzionale con Google OAuth** — accesso protetto per un solo operatore, o app libera in rete locale se non configurato.
+  - Si possono autorizzare più indirizzi email.
 - **Termini d'uso** — accettazione esplicita al primo avvio e dopo ogni aggiornamento, con approvazione specifica della clausola di limitazione di responsabilità.
 - **Interfaccia a popup coerente** — calendari, liste di scelta, conferme e avvisi si aprono al centro dello schermo, con titolo, descrizione e pulsanti OK e Annulla.
   - Liste lunghe (ATECO, sede INPS, paesi) con casella di ricerca.
@@ -208,7 +219,7 @@ Disponibile anche per iPhone e iPad:
   - Monitoraggio CVE note (Dependabot).
 - Dettagli completi e canale di segnalazione responsabile: [SECURITY.md](SECURITY.md).
 
-**Trasparenza dati verso servizi AI esterni**: la funzione di lookup codice ATECO e il calcolo di alcune scadenze fiscali con proroga usano l'API Gemini (Google). Solo i dati strettamente necessari a quella specifica elaborazione (es. descrizione attività, date di scadenza) vengono inviati a Google — mai l'intero storico fatture/timesheet. La funzione è opzionale e disattivabile.
+**Trasparenza dati verso servizi AI esterni**: la funzione di lookup codice ATECO e il calcolo di alcune scadenze fiscali con proroga usano un servizio AI esterno (per le scadenze, il primo disponibile nel router AI: Gemini, Claude, Groq o altri). Solo i dati strettamente necessari a quella specifica elaborazione (es. descrizione attività, date di scadenza) vengono inviati al provider — mai l'intero storico fatture/timesheet. La funzione è opzionale e disattivabile.
 
 ## Screenshot
 
@@ -372,8 +383,8 @@ Sì, è facoltativo. Se non lo configuri, l'app è liberamente accessibile a chi
 
 1. Vai su [Google Cloud Console](https://console.cloud.google.com/) e crea delle credenziali "OAuth 2.0" (è una procedura di Google, gratuita, pensata anche per chi non è sviluppatore — cerca "Credenziali" nel menu).
 2. Come "Redirect URI" indica: `http://localhost:1969/auth/google/callback`.
-3. Apri il file `backend/.env` con un editor di testo qualsiasi (es. TextEdit) e incolla i due codici che Google ti dà (`GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET`), più la tua email in `ALLOWED_EMAIL`.
-4. Riavvia l'app (`scripts/uninstall.sh` seguito da `scripts/install.sh`, oppure su Windows `.\scripts\uninstall.ps1` seguito da `.\scripts\install.ps1`): da ora solo quella email potrà entrare.
+3. Apri il file `backend/.env` con un editor di testo qualsiasi (es. TextEdit) e incolla i due codici che Google ti dà (`GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET`), più la tua email in `ALLOWED_EMAIL` (per autorizzarne più di una, separale con una virgola).
+4. Riavvia l'app (`scripts/uninstall.sh` seguito da `scripts/install.sh`, oppure su Windows `.\scripts\uninstall.ps1` seguito da `.\scripts\install.ps1`): da ora potranno entrare solo gli indirizzi autorizzati.
 
 ### Posso fatturare a più clienti?
 

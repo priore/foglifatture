@@ -61,3 +61,43 @@ test('ricevuta che arriva dopo: l\'esito viene registrato, senza toccare quelli 
   assert.equal((await fattura(3, CLI.it)).invii.at(-1).esitoSdi.stato, 'accettata');
   assert.deepEqual((await fattura(1, CLI.rivalsa)).invii[0].esitoSdi, prima);
 });
+
+test('mancata consegna: fattura emessa, esito accettata con tipo MC; il dato vecchio «scartata» è letto e riscritto come accettata', async () => {
+  const { readJson, writeJson } = await import('../lib/jsonStore.js');
+  await simulaEsitoSdi(amb, ANNO, 1, CLI.rivalsa, 'GGGGG', 'MC');
+  const nuova = scheda(await cronologia(), 'GGGGG');
+  assert.equal(nuova.stato, 'accettata');
+  const registrato = (await fattura(1, CLI.rivalsa)).invii.at(-1).esitoSdi;
+  assert.equal(registrato.stato, 'accettata');
+  assert.equal(registrato.tipo, 'MC');
+
+  // Dato salvato dalle versioni 1.15-1.17: stesso invio, esito «scartata» con tipo MC.
+  const chiave = `invoices/${ANNO}-01-${CLI.rivalsa}.json`;
+  const f = await readJson(chiave);
+  f.invii.at(-1).esitoSdi = { ...registrato, stato: 'scartata' };
+  await writeJson(chiave, f);
+  assert.equal(scheda(await cronologia(), 'GGGGG').stato, 'accettata', 'letto come accettata');
+  assert.equal((await fattura(1, CLI.rivalsa)).invii.at(-1).esitoSdi.stato, 'accettata', 'riscritto nella fattura');
+});
+
+test('dato vecchio «scartata» con MC: riscritto anche senza ricevute in archivio; un reinvio scartato come duplicato non annulla la fattura emessa', async () => {
+  const { readJson, writeJson } = await import('../lib/jsonStore.js');
+  const cfg = (await amb.api('GET', '/api/config')).corpo;
+  const chiave = `invoices/${ANNO}-01-${CLI.ue}.json`;
+  const f = await readJson(chiave);
+  // Primo invio: MC salvata come «scartata» (1.15-1.17); secondo invio: reinvio scartato come duplicato (00404).
+  f.invii = [
+    { progressivoInvio: 'MCOLD', dataInvio: '2026-02-01T10:00:00.000Z', esito: 'inviata', errore: null, esitoSdi: { stato: 'scartata', tipo: 'MC', data: '2026-02-01T11:00:00.000Z' } },
+    { progressivoInvio: 'DUPLI', dataInvio: '2026-02-02T10:00:00.000Z', esito: 'inviata', errore: null, esitoSdi: { stato: 'scartata', tipo: 'NS', data: '2026-02-02T11:00:00.000Z', errori: [{ codice: '00404', descrizione: 'Fattura duplicata' }] } },
+  ];
+  await writeJson(chiave, f);
+  await rm(cfg.sdi.percorsoArchivio, { recursive: true, force: true });
+  const schede = (await cronologia()).filter((i) => i.clienteId === CLI.ue && i.mese === 1 && ['MCOLD', 'DUPLI'].includes(i.progressivoInvio));
+  assert.equal(schede.length, 1);
+  assert.equal(schede[0].progressivoInvio, 'MCOLD');
+  assert.equal(schede[0].stato, 'accettata');
+  assert.equal((await fattura(1, CLI.ue)).invii[0].esitoSdi.stato, 'accettata', 'riscritto senza ricevute locali');
+  const daFare = (await amb.api('GET', '/api/forfettario/da-fare')).corpo;
+  const risolvere = daFare.gruppi.find((g) => g.tipo === 'fatture-da-risolvere')?.voci ?? [];
+  assert.ok(!risolvere.some((v) => v.clienteId === CLI.ue && v.mese === 1));
+});

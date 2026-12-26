@@ -295,6 +295,42 @@
       "azAziendaExtraUe": "Operazione non soggetta ad IVA ai sensi dell'art. 7-ter del DPR 633/72.",
       "privExtraUeSepties": "Operazione non soggetta ad IVA ai sensi dell'art. 7-septies del DPR 633/72."
     },
+    "tuIva": {
+      "dal": "2027-01-01",
+      "descrizione": "Testo unico IVA (D.Lgs. 10/2026), in vigore dal 1 gennaio 2027 al posto di DPR 633/72 e DL 331/93. Concordanza: art. 7-ter -> 17, art. 7-septies -> 22, art. 21 c. 4 lett. c -> 72 c. 4 lett. c, art. 21 c. 6-bis -> 72 c. 7, art. 50 c. 6 DL 331/93 -> 101.",
+      "scadenzaEmissioneEstero": { "giorni": 15, "descrizione": "Fatture a clienti esteri (UE e extra-UE): emissione entro il 15 del mese successivo all'operazione (D.Lgs. 10/2026 art. 72 c. 4 lett. c, d)." },
+      "diciture": {
+        "azAziendaUe": "Operazione non soggetta ad IVA ai sensi dell'art. 17 del D.Lgs. 10/2026. Inversione contabile.",
+        "azAziendaExtraUe": "Operazione non soggetta ad IVA ai sensi dell'art. 17 del D.Lgs. 10/2026.",
+        "privExtraUeSepties": "Operazione non soggetta ad IVA ai sensi dell'art. 22 del D.Lgs. 10/2026."
+      },
+      "fonti": {
+        "art17": {
+          "id": "dlgs10-2026",
+          "citazione": "Le prestazioni di servizi si considerano effettuate nel territorio dello Stato: a) quando sono rese a soggetti passivi stabiliti nel territorio dello Stato",
+          "riferimento": "D.Lgs. 10/2026 art. 17 c. 1 lett. a)",
+          "url": "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.legislativo:2026-01-19;10"
+        },
+        "art22": {
+          "id": "dlgs10-2026",
+          "citazione": "In deroga a quanto stabilito dall'articolo 17, comma 1, lettera b), non si considerano effettuate nel territorio dello Stato le seguenti prestazioni di servizi, quando sono rese a committenti non soggetti passivi domiciliati e residenti fuori dell'Unione europea",
+          "riferimento": "D.Lgs. 10/2026 art. 22 c. 1",
+          "url": "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.legislativo:2026-01-19;10"
+        },
+        "art72c7": {
+          "id": "dlgs10-2026",
+          "citazione": "cessioni di beni e prestazioni di servizi che si considerano effettuate fuori dell'Unione europea, con l'annotazione «operazione non soggetta»",
+          "riferimento": "D.Lgs. 10/2026 art. 72 c. 7 lett. b)",
+          "url": "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.legislativo:2026-01-19;10"
+        },
+        "intrastat": {
+          "id": "dlgs10-2026",
+          "citazione": "per le prestazioni di servizi rese a soggetti passivi stabiliti nel territorio di un altro Stato membro dell'Unione europea non soggette all'imposta ai sensi dell'articolo 17, la fattura è emessa entro il giorno 15 del mese successivo a quello di effettuazione dell'operazione",
+          "riferimento": "D.Lgs. 10/2026 art. 72 c. 4 lett. c)",
+          "url": "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.legislativo:2026-01-19;10"
+        }
+      }
+    },
     "fonti": {
       "art7ter": {
         "id": "dpr633-72",

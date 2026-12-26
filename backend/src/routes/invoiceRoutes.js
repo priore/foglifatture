@@ -310,7 +310,7 @@ invoiceRoutes.post('/:anno/:mese/:clienteId/genera', inCoda(async (req, res) => 
     // null = cliente IT o regole non disponibili: trattamento ordinario forfettario.
     trattamentoEstero: regole ? (() => {
       try {
-        const t = trattamentoCliente(cliente, regole);
+        const t = trattamentoCliente(cliente, regole, data);
         return t.estero ? t : null;
       } catch { return null; }
     })() : null,
