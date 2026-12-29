@@ -25,3 +25,7 @@ test('glossario: ogni AiutoTermine usato nelle viste esiste', () => {
   assert.ok(usati.size >= 8);
   for (const t of usati) assert.ok(GLOSSARIO[t], `termine mancante: ${t}`);
 });
+
+test('regime forfettario: l\'aiuto cita entrambe le norme con la data, valido per fatture 2026 e 2027', () => {
+  assert.match(GLOSSARIO.regimeForfettario.testo, /L\.190\/2014 fino al 31\/12\/2026.*D\.Lgs\. 117\/2026 dal 1\/1\/2027/);
+});

@@ -1,7 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { eseguiCli } from './aiRouterService.js';
+import { eseguiCli, CHIAMATE } from './aiRouterService.js';
+import { PROVIDER_AI } from '../lib/informativaAi.js';
 
 // Test unitari per la logica di classificazione errori e parsing output CLI del router AI.
 // I provider reali non vengono chiamati: si testano solo le funzioni pure esportabili
@@ -125,5 +126,11 @@ describe('cartella di lavoro delle CLI', () => {
     assert.match(cartella, /foglifatture-ai-/);
     assert.deepEqual(contenuto, []);
     assert.equal(existsSync(cartella), false);
+  });
+});
+
+describe('cascata AI', () => {
+  it('ogni servizio di PROVIDER_AI ha la sua chiamata, e viceversa', () => {
+    assert.deepEqual(Object.keys(CHIAMATE), PROVIDER_AI.map((p) => p.id));
   });
 });

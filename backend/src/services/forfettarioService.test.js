@@ -45,7 +45,9 @@ test('proiezione fine anno usa i mesi civili distinti, non le entry', async () =
   assert.equal(risultato.ricaviProiettati, 15000);
 });
 
-test('accontoStimato usa la base cassa del piano F24 (incassi proiettati, non fatturato emesso)', async () => {
+test('accontoStimato usa la base cassa del piano F24 (incassi proiettati, non fatturato emesso)', async (t) => {
+  // La proiezione vale solo ad anno in corso: orologio fermo a dicembre 2026.
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-15T12:00:00Z') });
   const risultato = await calcolaDashboardForfettario(configBase, { anno: 2026, meseCorrente: 12 });
   // cassa 2026 = 1000 incassati in 1 solo mese (marzo) -> proiezione 12000, coefficiente 78%,
   // aliquota 15% (nessuna dataInizioAttivita), nessun INPS versato -> 12000*0.78*0.15 = 1404
@@ -213,4 +215,14 @@ test('K1: piano di cassa segnala lo scoperto (primo anno: saldo + acconto a giug
   const p = pianoCassaAccantonamento(1000, [{ data: '2027-06-30', totaleConMaggiorazione: 1200 }, { data: '2027-11-30', totale: 300 }]);
   assert.deepEqual(p.map((x) => [x.residuo, x.scoperto]), [[-200, true], [-500, true]]);
   assert.equal(pianoCassaAccantonamento(1000, [{ data: '2027-06-30', totale: 400 }])[0].scoperto, false);
+});
+
+test('sogliaAnnuaVigente: regole dell\'anno, poi configurazione, poi 85.000; la dashboard segue le regole', async () => {
+  const { sogliaAnnuaVigente } = await import('./forfettarioService.js');
+  const config = { forfettario: { sogliaAnnua: 60000 } };
+  assert.equal(sogliaAnnuaVigente({ forfettario: { sogliaAnnua: 85000 } }, config), 85000);
+  assert.equal(sogliaAnnuaVigente(null, config), 60000);
+  assert.equal(sogliaAnnuaVigente({ forfettario: {} }, { forfettario: {} }), 85000);
+  const d = await calcolaDashboardForfettario({ forfettario: { ...configBase.forfettario, sogliaAnnua: 1000 } }, { anno: 2026 });
+  assert.deepEqual([d.sogliaAnnua, d.superamentoSoglia], [85000, false]);
 });

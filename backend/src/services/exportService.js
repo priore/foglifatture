@@ -6,6 +6,7 @@ import { listMesiFatturati, getInvoice, arricchisciStatoPagamento } from './invo
 import { calcolaDashboardForfettario, tutteLeFattureRisolte, ricaviAnnoCassa } from './forfettarioService.js';
 import { lottiConStato, riepilogoAnnuale } from './lottiBtcService.js';
 import { leggiMovimenti } from './movimentiBtcService.js';
+import { METODI_INCASSO } from '../lib/metodiIncasso.js';
 
 function escapiCsv(valore) {
   const testo = String(valore ?? '');
@@ -23,7 +24,9 @@ async function fattureAnno(anno) {
 // emessa nel 2026 e incassata nel 2027 compare nell'export 2027, non nel 2026.
 async function fattureIncassateAnno(anno) {
   const tutte = (await tutteLeFattureRisolte()).map(arricchisciStatoPagamento);
-  const { incassateAnno } = await ricaviAnnoCassa(anno, tutte);
+  // Una voce per rata, così il metodo della rata arriva fino alla riga (ricaviAnnoCassa ne copia solo data, importo e btc).
+  const perRata = tutte.flatMap((f) => f.pagamenti.map((p) => ({ ...f, metodo: p.metodo, pagamenti: [p] })));
+  const { incassateAnno } = await ricaviAnnoCassa(anno, perRata);
   return incassateAnno.sort((a, b) => a.dataPagamento.localeCompare(b.dataPagamento));
 }
 
@@ -62,7 +65,7 @@ export async function esportaReportCommercialistaCsv(config, anno) {
       f.bollo.toFixed(2),
       f.nettoAPagare.toFixed(2),
       f.dataPagamento ?? '',
-      f.btc ? 'BTC' : 'bonifico',
+      f.btc ? 'BTC' : (Object.hasOwn(METODI_INCASSO, f.metodo ?? '') ? METODI_INCASSO[f.metodo] : 'bonifico'),
       f.btc?.txid ?? '',
       f.btc ? (f.btc.satoshi / 1e8).toFixed(8) : '',
       f.btc?.cambioEurBtc?.toFixed(2) ?? '',

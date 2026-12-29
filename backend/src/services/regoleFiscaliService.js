@@ -5,6 +5,8 @@
 import { readJson, writeJson, listNomi } from '../lib/jsonStore.js';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { usaDicitureTestoUnico } from '../lib/diciture.js';
+import { oggiRoma } from './scadenzeFiscaliService.js';
 
 const REGOLE_SRC = path.join(import.meta.dirname, '..', 'data', 'regole');
 
@@ -48,6 +50,10 @@ const CHIAVI_OBBLIGATORIE = ['anno', 'forfettario', 'acconti', 'scadenze', 'rate
 export function validaPacchetto(pacchetto) {
   const mancanti = CHIAVI_OBBLIGATORIE.filter(k => !(k in pacchetto));
   if (mancanti.length) throw new Error(`Pacchetto regole non valido: mancano ${mancanti.join(', ')}`);
+  const { daConfermare = [] } = pacchetto;
+  if (!Array.isArray(daConfermare) || !daConfermare.every((d) => typeof d?.campo === 'string' && typeof d.motivo === 'string')) {
+    throw new Error('Pacchetto regole non valido: daConfermare deve essere un elenco di { campo, motivo }');
+  }
 }
 
 // Restituisce le regole attive per anno.
@@ -57,7 +63,12 @@ export async function regoleAnno(anno) {
   // Solo il pacchetto incluso nel codice (uno scaricato non vale finché non è confermato) e solo se non è
   // più vecchio delle regole in uso.
   const incluso = await leggiPacchettoIncluso(grezze.anno);
-  const regole = conFontiAggiornate(grezze, (incluso?.verificatoIl ?? '') >= (grezze.verificatoIl ?? '') ? incluso : null);
+  const regole = { ...conFontiAggiornate(grezze, (incluso?.verificatoIl ?? '') >= (grezze.verificatoIl ?? '') ? incluso : null) };
+  // Regole confermate prima del Testo unico IVA: la sezione mancante arriva dal pacchetto incluso, senza
+  // nuova conferma e senza toccare i valori confermati.
+  if (!regole.clientiEsteri?.tuIva && incluso?.clientiEsteri?.tuIva) {
+    regole.clientiEsteri = { ...incluso.clientiEsteri, ...regole.clientiEsteri, tuIva: incluso.clientiEsteri.tuIva };
+  }
   return { ...regole, ...statoProvvisorie(regole), cripto: regole.cripto ?? null }; // cripto null: anno senza sezione cripto, nessun calcolo
 }
 
@@ -84,10 +95,15 @@ export function statoProvvisorie(regole, oggi = new Date()) {
   const limite = new Date(oggi);
   limite.setMonth(limite.getMonth() - SOGLIA_VERIFICA_MESI);
   const vecchie = !verificatoIl || Number.isNaN(verificatoIl.getTime()) || verificatoIl < limite;
-  const provvisorie = regole.aggiornate === false || vecchie;
+  // Valori non ancora pubblicati: restano provvisori anche dopo la conferma dell'utente.
+  const daConfermare = regole.daConfermare ?? [];
+  const provvisorie = regole.aggiornate === false || vecchie || daConfermare.length > 0;
   let banner = regole.banner ?? null;
   if (vecchie && !banner) {
     banner = `Regole ${regole.anno} ${verificatoIl ? `verificate oltre ${SOGLIA_VERIFICA_MESI} mesi fa` : 'senza data di verifica'}: le stime sono provvisorie.`;
+  }
+  if (daConfermare.length && !banner) {
+    banner = `Regole ${regole.anno} provvisorie: ${[...new Set(daConfermare.map((d) => d.motivo))].join('; ')}. Le stime sono provvisorie.`;
   }
   return { provvisorie, banner };
 }
@@ -99,15 +115,21 @@ async function regoleAnnoGrezze(anno) {
   // Fallback: ultimo anno confermato ≤ anno
   const ultimoConf = await ultimoAnnoConfermatoPerAnno(anno);
   if (ultimoConf) {
+    // Senza un pacchetto dell'anno non c'è nulla da confermare: lo si dice, invece di mandare in Impostazioni.
+    const pubblicate = await leggiPacchettoVersionato(anno);
     return {
       ...ultimoConf,
       aggiornate: false,
-      banner: `Regole fiscali ${anno} non ancora confermate. Si usano quelle del ${ultimoConf.anno}. Vai in Impostazioni → Regole fiscali per confermare.`,
+      banner: !pubblicate ? `Regole ${anno} non ancora pubblicate: stime con le regole ${ultimoConf.anno}.` : `Regole fiscali ${anno} non ancora confermate. Si usano quelle del ${ultimoConf.anno}. Vai in Impostazioni → Regole fiscali per confermare.`,
     };
   }
 
   // Nessuna conferma esistente: usa il pacchetto versionato direttamente con banner
-  const disponibile = await leggiPacchettoVersionato(anno) ?? await leggiPacchettoVersionato(await ultimoAnnoDisponibile());
+  // Anno senza pacchetto: il più recente tra i precedenti. Se l'anno richiesto viene prima del primo pacchetto
+  // vale il primo disponibile, con il banner. Mai un anno successivo quando ne esiste uno uguale o precedente.
+  const anni = await anniDisponibili();
+  const precedenti = anni.filter((a) => a <= anno);
+  const disponibile = await leggiPacchettoVersionato(precedenti.length ? Math.max(...precedenti) : Math.min(...anni));
   if (!disponibile) throw new Error('Nessun pacchetto regole disponibile');
   return {
     ...disponibile,
@@ -223,11 +245,14 @@ export async function scartaProposte(anno) {
   return { scartate };
 }
 
-// Spiega i requisiti per l'aliquota ridotta del 5% (L. 190/2014 c. 65) con citazione dal testo archiviato.
+// Norma dell'aliquota ridotta del 5% in vigore alla data: dal 2027 il Testo unico.
+export const riferimentoAliquota5 = (data = oggiRoma()) => (usaDicitureTestoUnico(data) ? 'D.Lgs. 117/2026 art. 235 comma 2' : 'Legge 190/2014 art. 1 comma 65');
+
+// Spiega i requisiti per l'aliquota ridotta del 5% con citazione della norma in vigore.
 // Dato inviato all'AI: solo testo di legge pubblico — nessun dato fiscale personale.
 export async function spiegaRequisitiAliquotaRidotta() {
   const { chiamaAI } = await import('./aiRouterService.js');
-  const prompt = `Sei un consulente fiscale italiano. Spiega in modo semplice e chiaro (massimo 5 punti, un punto per requisito) i requisiti per accedere all'aliquota agevolata del 5% nel regime forfettario, previsti dalla Legge 190/2014 art. 1 comma 65:
+  const prompt = `Sei un consulente fiscale italiano. Spiega in modo semplice e chiaro (massimo 5 punti, un punto per requisito) i requisiti per accedere all'aliquota agevolata del 5% nel regime forfettario, previsti da ${riferimentoAliquota5()}:
 1. Nessuna attività d'impresa, artistica o professionale esercitata nei tre anni precedenti l'inizio (anche in forma associata o familiare).
 2. L'attività non costituisce mera prosecuzione di altra attività precedentemente svolta come lavoro dipendente o autonomo (salvo obbligo di pratica professionale).
 3. Se si prosegue un'attività d'impresa di un'altra persona, i ricavi di quell'impresa non devono aver superato 85.000 euro nell'anno precedente.
@@ -261,7 +286,7 @@ Rispondi senza tecnicismi e in modo diretto.`;
 // Spiega le differenze usando il router AI (Gemini → agy → gh copilot → Claude → Groq → locale).
 export async function spiegaDiff(anno) {
   const diff = await differenze(anno);
-  const scalari = diff.filter(d => d.campo !== 'stato' && d.nuovo !== undefined);
+  const scalari = diff.filter(d => d.campo !== 'stato' && d.campo !== 'daConfermare' && d.nuovo !== undefined);
   if (!scalari.length) throw new Error('Nessuna differenza da spiegare');
 
   const { chiamaAI } = await import('./aiRouterService.js');

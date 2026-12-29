@@ -2,113 +2,143 @@
 
 Confidence: 🟢 confermato da codice · 🟡 inferito · 🔴 ipotesi
 
-Limiti e incoerenze osservati. Solo documentazione: nulla qui viene corretto da questo workspace.
+Solo problemi ancora aperti: comportamenti sbagliati, mancanze o dubbi da sciogliere. Le voci risolte, le scelte già fatte e i comportamenti voluti non stanno qui. Le funzioni nuove stanno in `FEATURE_PROPOSALS.md`.
 
-## Classificazione ricevute SDI: nomi delle radici XML da confermare
+## Regole 2027: valori in attesa di pubblicazione ufficiale
+
+**Priorità: Alta.** L'app li segna come provvisori (`daConfermare` in `regole/2027.json`).
+
+- 🟢 Aliquote e massimale INPS 2027: la circolare non è uscita. Valgono i valori 2026.
+- 🟡 Limiti di reddito per l'imposta (100.000 e 115.000 euro nel disegno di legge di bilancio): non ancora in Gazzetta Ufficiale. L'app ha una sola coppia di soglie per imposta e IVA: se la legge li conferma, vanno separate.
+- 🟢 Righi del modello Redditi PF 2027: il modello non è uscito. Valgono quelli del modello precedente.
+
+## F24: importi e registrazione
+
+**Priorità: Media.**
+
+- 🟢 «Versato (senza INPS)» conta anche i versamenti cripto e gli altri codici, confrontati con la sola imposta sostitutiva.
+- 🟢 La reimportazione dal Cassetto Fiscale sostituisce il versamento con stessa data e importo: codice e anno di riferimento si perdono (`importaVersamenti`).
+- 🟢 Un versamento registrato senza anno di riferimento non si può modificare: va eliminato e reinserito.
+- 🟢 Il quadro RR del prospetto può mostrare un credito (`RR8`) calcolato su acconti stimati.
+- 🟡 Un acconto pagato con compensazione e letto dal Cassetto Fiscale risulta registrato solo per il saldo netto.
+- 🟡 La regola dei 10 giorni per compensare il credito INPS non è calcolata.
+
+## Crediti F24: colonna «Dal» vuota invece di «subito»
 
 **Priorità: Bassa.**
 
-- 🟢 IMAP e import ZIP usano la stessa mappa «radice XML ⇒ tipo» (`RADICE_RICEVUTA` in `importZipService.js`) e lo stesso estrattore (`radiceXml`).
-- 🟢 Le email SDI annidano email dentro email (`.eml` o content-type `message/rfc822`): l'estrazione scende fino a 10 livelli.
-- 🟡 La radice della notifica di scarto compare come `RicevutaScarto` in una ricevuta reale e `NotificaScarto` nella mappa: entrambe sono accettate. Gli altri nomi vanno confermati sugli XSD ufficiali SDI.
-- 🟡 Gli allegati `.xml.p7m` (firmati) non vengono letti: il filtro IMAP tiene solo i `.xml`. Se una ricevuta arriva firmata, finisce solo nel log come «senza XML tra gli allegati».
+- 🟢 Un credito inserito senza data salva una stringa vuota; la tabella mostra «subito» solo per il valore mancante (`creditiService.aggiungiCredito`, `F24Situazione.vue`).
 
-## Fatture ricevute via PEC: non archiviate
+## Bollo e Intrastat
+
+**Priorità: Bassa.**
+
+- 🟢 Il trimestre del bollo segue la data della fattura, non quella di consegna allo SDI.
+- 🟢 Se il totale del trimestre scende sotto il pagato (fattura eliminata dopo il versamento), l'eccedenza non è segnalata.
+- 🟢 L'Intrastat mensile (oltre 50.000 euro) non è gestito.
+
+## Imposta sul valore delle cripto-attività
+
+**Priorità: Bassa.**
+
+- 🟢 `lottiBtcService.js` azzera l'imposta lorda sotto 12 euro, mentre la soglia di 12 euro vale sul saldo.
+- 🟡 Base e riparto (40% e 60%) degli acconti non hanno un testo di legge esplicito; la soglia di 52 euro è scritta solo nelle istruzioni.
+
+## Cripto-attività: aliquota del 26% non calcolata
+
+**Priorità: Bassa.**
+
+- 🟢 Il calcolo applica solo il 33%: l'aliquota del 26% per i token di moneta elettronica in euro (L. 207/2024 art. 1 c. 24) non è gestita.
+
+## Promemoria di scarto: termine di 5 giorni
+
+**Priorità: Bassa.**
+
+- 🟢 La data della ricevuta è quella del file in archivio, non quella scritta nella ricevuta (`listaRicevuteArchivio`).
+- 🟡 I festivi non sono considerati: manca una fonte ufficiale che dica se contano.
+
+## Fatture: PDF esteri, errori XML, numeri storici
 
 **Priorità: Media.**
 
-- 🟢 Il SDI consegna le fatture d'acquisto dalla stessa casella `@pec.fatturapa.it`. Passano quindi dal filtro IMAP di `controllaRicevuteSdi`, che le tratta così:
-  - il file fattura `.xml`, radice `FatturaElettronica`, viene scartato come «non-riconosciuto», con chiamata AI E-AI.2 se autorizzata;
-  - il file fattura `.xml.p7m` viene riconosciuto dal nome ma non letto: il filtro di lettura tiene solo gli allegati `.xml`;
-  - il file metadati `_MT_` viene scartato come metadato di trasporto.
-- 🟢 Un'email con una fattura ricevuta (`.xml` con radice `FatturaElettronica` o `.xml.p7m`) viene segnata `\Seen` e il suo `Message-ID` è registrato in `fattureRicevutePec.json` (cartella dati, non versionata).
-  - Se la stessa email torna non letta, viene segnata `\Seen` senza rielaborarla.
-- 🟢 La fattura resta non archiviata nell'app: nel file c'è solo oggetto, nomi degli allegati e data. L'archiviazione è il tema di K5.
-- 🟡 Segnate come lette nel client di posta, le fatture d'acquisto non saltano più all'occhio.
-- 🟢 Il polling automatico parte solo se c'è una fattura emessa nelle ultime 72 ore ancora senza esito (`inAttesaRispostaRecente`). Le fatture ricevute vengono quindi lette solo per coincidenza o col controllo manuale.
+- 🟢 L'XML riporta le causali per i clienti esteri. I modelli PDF le riportano solo per le fatture in natura N2.1 con data dal 2027 (`useTemplateData.js`).
+- 🟡 Gli errori di validazione sul download dell'XML compaiono come JSON in una nuova scheda.
+- 🟢 Con uno storico che ha un sezionale con cifre prima del progressivo, il numero proposto può essere sbagliato: in `2/12` vale 2, in `PA2/12` vale 2, in `A9/1` vale 1 (`progressivoNumero`).
 
-## Acconti INPS stimati, non letti dai versamenti
+## Numero duplicato (scarto 00404): il numero non si può cambiare
 
-🟢 In `stimaVersamentiService.js` gli acconti INPS sono stimati (80% del reddito dell'anno N con l'aliquota N+1, `accontoInpsAnnoSuccessivo`) senza poter leggere quanto è stato versato davvero, perché i versamenti INPS non hanno codice tributo distinguibile. L'app emette un avviso nel risultato.
+**Priorità: Media (decisione di prodotto).**
 
-## Solo la gestione separata è calcolata
+- 🟢 Rigenerare riusa lo stesso numero e nessuna schermata permette di cambiarlo: a schermo c'è solo il suggerimento di rivolgersi al commercialista.
 
-🟢 Artigiani/commercianti e casse professionali non hanno calcolo: le righe INPS del piano sono omesse con avviso, mentre il calendario mostra comunque le rate fisse artigiani/commercianti. Vedi FP-007.
-
-## Numeri fattura storici con sezionale
+## Ricevute e fatture via PEC
 
 **Priorità: Media.**
 
-- 🟢 Nei numeri composti il progressivo è il primo gruppo di cifre che non sia l'anno, ignorando un sezionale «lettera + cifra» a sé stante come `S1` (`progressivoNumero` in `lib/numeroFattura.js`).
-- 🟢 Altri sezionali con cifre, messi prima del progressivo, vengono letti al suo posto, quindi con uno storico di questo tipo va controllato il numero proposto:
-  - sole cifre: in `2/12` vale 2
-  - più lettere o più cifre: in `PA2/12` vale 2, in `S10/12` vale 10
-- 🟢 Un progressivo di una cifra preceduto da una sola lettera e seguito da un altro numero viene scambiato per sezionale: in `A9/1` vale 1.
+- 🟡 L'attestazione di mancato recapito (AT) arriva come `.zip`: l'app non la apre, non la archivia e segna la mail come letta.
+- 🟢 Le fatture d'acquisto arrivate via PEC sono riconosciute ma non archiviate; il file `.xml.p7m` è riconosciuto dal nome e non letto.
+- 🟢 Il controllo automatico parte solo con una fattura emessa nelle ultime 72 ore ancora senza esito: l'avviso di una fattura d'acquisto arriva solo in quel caso o col controllo manuale.
+
+## Import ZIP
+
+**Priorità: Bassa.**
+
+- 🟢 Senza cartella archivio, la casella disattivata di una ricevuta ha lo stesso aspetto di una casella non spuntata.
+- 🟢 Con la partita IVA condivisa da due clienti e nessun cliente scelto, l'anteprima segnala «numero già presente» anche per il reimport (`segnalaNumeriDuplicati`).
 
 ## Dati dei vecchi import XML senza zeri iniziali
 
 **Priorità: Bassa.**
 
-- 🟢 L'import XML conserva numeri, progressivo di invio, CAP e partita IVA come scritti nel file. I dati salvati dagli import precedenti, che li leggevano come numeri, non vengono migrati da soli.
-- 🟢 Ricaricando lo stesso XML tornano gli zeri di numero, progressivo di invio, CAP e partita IVA del cliente.
-- 🟡 Senza reimport:
-  - le ricevute SDI di una fattura con il progressivo senza zeri non vengono abbinate (la fattura risulta comunque accettata perché storica)
-  - CAP e partita IVA senza zeri bloccano il controllo FatturaPA finché non vengono corretti
-
-## Import ZIP: stato SDI
-
-**Priorità: Bassa.**
-
-- 🟢 Con la partita IVA condivisa da due clienti e nessun cliente scelto, l'anteprima segnala «numero già presente» anche per il reimport (`segnalaNumeriDuplicati`).
-- 🟢 Una fattura con invii già registrati dall'app non diventa accettata con il reimport: vale l'esito reale.
-  - 🟡 Le ricevute contenute nello ZIP aggiornano lo stato solo se la cartella archivio SDI è configurata.
+- 🟢 I dati salvati dagli import precedenti non vengono corretti da soli: serve ricaricare lo stesso file XML.
+- 🟡 Senza reimport le ricevute SDI non si abbinano a un progressivo senza zeri, e CAP o partita IVA senza zeri bloccano il controllo FatturaPA.
 
 ## Archivio condiviso con versioni non aggiornate
 
 **Priorità: Media.**
 
-- 🟡 Se l'archivio cloud contiene numeri composti (per esempio `12/2025`), un'installazione con una versione che non li gestisce blocca l'emissione e può scrivere una chiave `NaN` nel registro di numerazione.
-- 🟢 La versione corrente scarta quella chiave alla lettura del registro.
-- Rimedio: aggiornare tutte le installazioni che condividono l'archivio.
+- 🟡 Se l'archivio contiene numeri composti (per esempio `12/2025`), una versione che non li gestisce blocca l'emissione. Rimedio: aggiornare tutte le installazioni che lo condividono.
 
-## Provider AI da riga di comando: accesso non verificato
+## Scrittura dei file dati non atomica
 
 **Priorità: Media.**
 
-- 🟢 `agy` e `gh` ricevono solo le variabili d'ambiente elencate in `lib/ambienteCli.js`.
-- 🟡 L'accesso reale con queste sole variabili non è stato provato.
-- 🟢 Le variabili per l'accesso con chiave API o Vertex (per esempio `GOOGLE_API_KEY`) non vengono passate.
-- 🟢 La cartella di lavoro vuota non è un isolamento: gli strumenti possono leggere percorsi assoluti.
+- 🟢 `writeJson` scrive direttamente sul file di destinazione (`lib/jsonStore.js`). Con scritture concorrenti da 2 MB: letture parziali e un file corrotto su 300.
 
-## Copertura test incompleta
+## Assistente AI
 
-- 🟢 Il backend ha 85 file `*.test.js` (servizi, lib e flussi utente), ma restano senza test dedicato: `mailService`, `reminderService`, `sdiScartoReminderService`, `scartoSuggerimenti`, `templateService`, `updateService`, `vmsTimesheetExporter`, `geminiAtecoService`, `lib/auth`, `lib/jsonStore`, `lib/logger`.
-- 🟢 I test dedicati di `configService` coprono solo la configurazione cripto e il percorso dati.
-- 🟢 Le spiegazioni AI delle regole fiscali non hanno test di flusso: si prova solo il rifiuto quando non c'è nulla da spiegare.
-- 🟢 Il frontend ha test unitari su sei composable e sui vecchi indirizzi del router, più 21 file di simulazione utente nel browser (`frontend/e2e/`); i componenti non hanno test unitari.
+**Priorità: Media.**
 
-## Regole cripto 2026: limiti
+- 🟢 Se il salvataggio della spunta di consenso fallisce, la spunta resta visibile ma il consenso non è salvato (`StepAI.vue`, `salvaAutorizzazione`).
+- 🟢 Con i provider da riga di comando (`agy`, `gh`):
+  - il testo della richiesta è visibile nell'elenco dei processi del computer mentre il comando gira (`aiRouterService.js`)
+  - gli strumenti possono leggere file del computer fuori dalla cartella di lavoro
+  - l'accesso con chiave API o Vertex (per esempio `GOOGLE_API_KEY`) non è supportato
+  - 🟡 l'accesso reale con le sole variabili consentite non è stato provato
+- 🟡 Il piano gratuito di Gemini nello Spazio economico europeo può non essere ammesso dai termini di Google: da decidere.
 
-- 🟡 Gli acconti IVCA 1728/1729 (40%/60%) seguono la regola IRPEF, non confermata da una fonte specifica.
-- 🟢 Il calcolo applica solo il 33%: l'aliquota del 26% per i token di moneta elettronica in euro (L. 207/2024 art. 1 c. 24) non è gestita.
-- 🟡 Dal 2027 si applica il nuovo testo unico delle imposte sui redditi (D.Lgs. 117/2026): servono le regole 2027 con i nuovi riferimenti.
+## Testi a schermo da decidere
 
-## Accessibilità minima
+**Priorità: Bassa.**
 
-- 🟢 `aria-*`/`role=` presenti in 34 file Vue su 68.
-- 🟢 `alt` solo sull'anteprima del logo.
-- 🟢 Nessun audit dedicato.
+- 🟡 Nel Quadro RW le etichette usano «Prezzo»: «Prezzo EUR/BTC al 31/12» e «Prezzo non salvato».
+
+## Test e accessibilità
+
+**Priorità: Bassa.**
+
+- 🟢 Senza test dedicato: `mailService`, `reminderService`, `templateService`, `updateService`, `vmsTimesheetExporter`, `geminiAtecoService`, `lib/logger`, parte di `configService`, le spiegazioni AI delle regole fiscali.
+- 🟢 I componenti Vue non hanno test unitari, solo simulazioni nel browser.
+- 🟢 `aria-*`/`role=` presenti in 38 file Vue su 70; nessun audit di accessibilità dedicato.
 
 ---
 
 ## Review Checklist
 
-- **Completeness:** non è una caccia ai bug esaustiva, solo limiti confermati leggendo il codice.
-- **Accuracy:** ogni voce verificata su `forfettarioService.js`, `stimaVersamentiService.js`, `regole/2026.json` e sui file di test (2026-10-19). Numerazione, import XML e ZIP, ambiente delle CLI verificati su `numeroFattura.js`, `xmlInvoiceImporter.js`, `importZipService.js`, `fatturaPaXmlValidator.js` e `ambienteCli.js` (2026-11-28). Classificazione ricevute e ciclo IMAP verificati su `importZipService.js`, `importRoutes.js` e `sdiRicevuteService.js` (2026-10-21).
+- **Completeness:** non è una caccia ai bug esaustiva, solo limiti trovati leggendo il codice.
+- **Accuracy:** voci ricontrollate sul codice (2026-12-29); quelle 🟡 restano dedotte, non provate.
 - **Consistency:** coerente con `FEATURE_PROPOSALS.md` e `ARCHITECTURE.md`.
-- **TODO:** rileggere dopo ogni feature che tocca il calcolo fiscale.
+- **TODO:** togliere ogni voce nello stesso lavoro che la risolve.
 - **Missing information:** nessuna storia di incidenti in produzione.
-- **Open questions:**
-  - Quali limiti vale la pena correggere è una decisione di prodotto.
-  - Nomi esatti delle radici XML SDI da confermare sugli XSD ufficiali.
+- **Open questions:** quali limiti correggere è una decisione di prodotto.
 - **Confidence level:** 🟢.

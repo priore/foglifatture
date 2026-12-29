@@ -142,3 +142,34 @@ test('cripto: ogni valore con fonte ha la chiave uguale al nome del campo', asyn
     assert.ok(cripto.fonti[campo], campo);
   }
 });
+
+test('regole confermate prima del Testo unico IVA: tuIva arriva dal pacchetto incluso, i valori confermati restano', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'regole-'));
+  const { setDataDir, writeJson } = await import('../lib/jsonStore.js');
+  const { regoleAnno } = await import('./regoleFiscaliService.js');
+  setDataDir(dir);
+  try {
+    const pacchetto = await leggiPacchetto(2026);
+    const confermate = structuredClone(pacchetto);
+    delete confermate.clientiEsteri.tuIva;
+    confermate.clientiEsteri.diciture.azAziendaUe = 'testo confermato';
+    confermate.verificatoIl = '2099-01-01'; // vale anche se le regole confermate sono più recenti del pacchetto
+    await writeJson('regole-attive/2026.json', confermate);
+    for (const anno of [2026, 2027]) {
+      const r = await regoleAnno(anno);
+      assert.deepEqual(r.clientiEsteri.tuIva, pacchetto.clientiEsteri.tuIva);
+      assert.equal(r.clientiEsteri.diciture.azAziendaUe, 'testo confermato');
+    }
+    delete confermate.clientiEsteri;
+    await writeJson('regole-attive/2026.json', confermate);
+    assert.deepEqual((await regoleAnno(2026)).clientiEsteri, pacchetto.clientiEsteri);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('riferimentoAliquota5: L. 190/2014 fino al 31/12/2026, Testo unico dal 1/1/2027', async () => {
+  const { riferimentoAliquota5 } = await import('./regoleFiscaliService.js');
+  assert.equal(riferimentoAliquota5('2026-12-31'), 'Legge 190/2014 art. 1 comma 65');
+  assert.equal(riferimentoAliquota5('2027-01-01'), 'D.Lgs. 117/2026 art. 235 comma 2');
+});

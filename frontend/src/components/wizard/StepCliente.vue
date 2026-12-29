@@ -13,7 +13,7 @@ onMounted(() => {
   if (!props.modelValue.tipo) props.modelValue.tipo = 'azienda';
 });
 
-const clienteEstero = computed(() => (props.modelValue.paese ?? 'IT').toUpperCase() !== 'IT');
+const clienteEstero = computed(() => (props.modelValue.paese || 'IT').toUpperCase() !== 'IT');
 const partitaIvaOk = computed(() => {
   if (clienteEstero.value) return /^[0-9A-Za-z]{1,28}$/.test(props.modelValue.partitaIva ?? '');
   return pivaValida(props.modelValue.partitaIva);
@@ -25,7 +25,7 @@ const codiceSdiOk = computed(() => {
 const mostraServizi7Sep = computed(() =>
   clienteEstero.value &&
   (props.modelValue.tipo ?? 'azienda') === 'privato' &&
-  !['AT','BE','BG','CY','CZ','DE','DK','EE','ES','FI','FR','GR','HR','HU','IE','LT','LU','LV','MT','NL','PL','PT','RO','SE','SI','SK'].includes((props.modelValue.paese ?? 'IT').toUpperCase())
+  !['AT','BE','BG','CY','CZ','DE','DK','EE','ES','FI','FR','GR','HR','HU','IE','LT','LU','LV','MT','NL','PL','PT','RO','SE','SI','SK'].includes((props.modelValue.paese || 'IT').toUpperCase())
 );
 
 const spiegaSeptiesInCorso = ref(false);

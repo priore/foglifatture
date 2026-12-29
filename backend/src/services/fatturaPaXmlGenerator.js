@@ -7,9 +7,13 @@
 // - DatiCassaPrevidenziale TC22 (rivalsa INPS 4%) se fattura.rivalsaInps > 0
 // - Nessuna ritenuta d'acconto
 
+import { usaDicitureTestoUnico } from '../lib/diciture.js';
+import { testoXml, spezzaCausale } from '../lib/testoXml.js';
+import { paeseDi } from './clienteEsteroService.js';
+
 // Escapa i caratteri speciali XML per evitare di produrre un documento non valido.
 function escapeXml(testo) {
-  return String(testo ?? '')
+  return testoXml(testo)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -56,6 +60,49 @@ function formattaImporto(numero) {
   return Number(numero).toFixed(2);
 }
 
+// Il minor numero di decimali (da 2 a 8, i limiti dello schema) che supera il controllo.
+function conDecimali(n, ok) {
+  for (let d = 2; d < 8; d++) {
+    const s = n.toFixed(d);
+    if (ok(Number(s))) return s;
+  }
+  return n.toFixed(8);
+}
+
+// Quantita e PrezzoUnitario della riga: SDI 00423 vuole prezzo × quantità = PrezzoTotale con tolleranza 0,01.
+// Due decimali bastano quasi sempre; ore come 160,3333 a 50 €/h ne chiedono di più.
+// Fattura manuale (importo libero, senza timesheet): riga unica quantità 1.
+export function quantitaPrezzoXml(fattura) {
+  const prezzoReale = Number(fattura.tariffaOraria ?? fattura.imponibile);
+  const totale = Number(formattaImporto(fattura.imponibile));
+  const torna = (q, p) => Math.abs(q * p - totale) < 0.01 - 1e-9;
+  // Prima la coppia a due decimali: se supera il controllo il documento resta quello di sempre (10,125 €/h → 10.13).
+  const corta = { quantita: formattaImporto(fattura.oreTotali ?? 1), prezzo: formattaImporto(prezzoReale) };
+  if (torna(Number(corta.quantita), Number(corta.prezzo))) return corta;
+  const prezzo = conDecimali(prezzoReale, (x) => Math.abs(x - prezzoReale) < 1e-9);
+  const quantita = conDecimali(Number(fattura.oreTotali ?? 1), (x) => torna(x, Number(prezzo)));
+  return { quantita, prezzo };
+}
+
+const pulito = (v) => String(v ?? '').trim();
+const maiuscolo = (v) => pulito(v).toUpperCase();
+
+// I codici anagrafici vanno scritti come li vuole lo schema (senza spazi, maiuscoli dove il pattern lo chiede): il
+// validatore li accetta anche «mi» o «20100 ». Solo nell'XML, i dati salvati restano come sono.
+function anagraficaXml(fornitore, cliente) {
+  return {
+    fornitore: {
+      ...fornitore, partitaIva: pulito(fornitore.partitaIva), codiceFiscale: maiuscolo(fornitore.codiceFiscale),
+      cap: pulito(fornitore.cap), provincia: maiuscolo(fornitore.provincia),
+      numeroCivico: String(fornitore.numeroCivico ?? '').replace(/\r\n|[\t\r\n]/g, ' '),
+    },
+    cliente: {
+      ...cliente, partitaIva: pulito(cliente.partitaIva), cap: pulito(cliente.cap),
+      provincia: maiuscolo(cliente.provincia), codiceDestinatarioSdi: maiuscolo(cliente.codiceDestinatarioSdi),
+    },
+  };
+}
+
 /**
  * Genera l'XML FatturaPA come stringa UTF-8.
  * @param {object} dati - { fornitore, cliente, fattura: { numero, data, descrizione, oreTotali,
@@ -65,17 +112,18 @@ function formattaImporto(numero) {
  *   valutaFattura: congelato alla generazione; null/assente = EUR
  */
 export function generaXmlFatturaPA(dati) {
-  const { fornitore, cliente, fattura } = dati;
+  const { fattura } = dati;
+  const { fornitore, cliente } = anagraficaXml(dati.fornitore, dati.cliente);
 
   // trattamentoEstero congelato nella fattura: determina Natura IVA, diciture e dati anagrafici esteri.
   // null/assente = cliente IT, trattamento ordinario forfettario.
   const trattamento = fattura.trattamentoEstero ?? null;
   const estero = trattamento?.estero ?? false;
   const natura = trattamento?.natura ?? 'N2.2';
-  const causaliEstere = trattamento?.causali ?? null; // array di stringhe o null
+  const causaliEstere = (trattamento?.causali ?? []).filter((c) => c?.trim()); // mai una Causale vuota
 
   // Per clienti esteri: CodiceDestinatario XXXXXXX, CAP 00000, no Provincia, IdPaese del cliente
-  const paeseCliente = estero ? (cliente.paese ?? 'IT').toUpperCase() : 'IT';
+  const paeseCliente = estero ? paeseDi(cliente) : 'IT';
   const codiceDestinatario = estero ? 'XXXXXXX' : escapeXml(cliente.codiceDestinatarioSdi);
   const capCliente = estero ? '00000' : escapeXml(cliente.cap);
   const provinciaCliente = estero ? '' : `\n        <Provincia>${escapeXml(cliente.provincia)}</Provincia>`;
@@ -91,14 +139,11 @@ export function generaXmlFatturaPA(dati) {
   // Letto da fattura (congelato al momento di "Genera fattura" in invoiceRoutes.js),
   // mai da cliente: la clausola BTC è pattuita all'emissione e non deve cambiare
   // retroattivamente se il flag cliente viene modificato dopo.
-  const causaleBtc = fattura.pagamentoBtc && fattura.causaleBtc
-    ? `\n        <Causale>${escapeXml(fattura.causaleBtc)}</Causale>`
-    : '';
+  const causali = (testi) => testi.flatMap((c) => spezzaCausale(c)).map((c) => `\n        <Causale>${escapeXml(c)}</Causale>`).join('');
+  const causaleBtc = fattura.pagamentoBtc && fattura.causaleBtc ? causali([fattura.causaleBtc]) : '';
 
   // Causali aggiuntive per clienti esteri (dicitura normativa), precedono la causale bollo e BTC
-  const causaliEstereXml = causaliEstere?.length
-    ? causaliEstere.map((c) => `\n        <Causale>${escapeXml(c)}</Causale>`).join('')
-    : '';
+  const causaliEstereXml = causali(causaliEstere);
 
   // TD04 (nota di credito): `fatturaOrigine` {numero, data} è il documento stornato, riportato in
   // DatiFattureCollegate. Importi positivi: il segno è dato dal tipo documento.
@@ -110,6 +155,27 @@ export function generaXmlFatturaPA(dati) {
         <Data>${escapeXml(fattura.fatturaOrigine.data)}</Data>
       </DatiFattureCollegate>`
     : '';
+
+  // La lett. a) dell'art. 234 vale solo per le operazioni nazionali: in N2.1 l'IVA la dichiara la causale estera
+  // congelata; se manca, una frase senza articoli (N2.1 = fuori dal requisito di territorialità).
+  const ivaDal2027 = natura !== 'N2.1'
+    ? ["Operazione senza applicazione dell'IVA ai sensi dell'art. 234, comma 1, lett. a), D.Lgs. 19 giugno 2026, n. 117."]
+    : causaliEstere.length ? [] : [`${trattamento?.intrastat ? 'Inversione contabile. ' : ''}Operazione non soggetta ad IVA per mancanza del requisito di territorialità.`];
+  const dicitureForfettario = usaDicitureTestoUnico(fattura.data)
+    ? [
+      ...ivaDal2027,
+      "Compenso non soggetto a ritenuta d'acconto ai sensi dell'art. 235, comma 4, D.Lgs. 19 giugno 2026, n. 117: il reddito cui le somme afferiscono risulta soggetto a imposta sostitutiva.",
+    ]
+    : [
+      "Operazione senza applicazione dell'IVA ai sensi dell'art.1, comma 58, Legge 190/2014, regime forfetario.",
+      "Operazione senza applicazione della ritenuta alla fonte a titolo di acconto ai sensi dell'art.1, comma 67, Legge 190/2014.",
+    ];
+  // Testo fisso con soli apostrofi, validi in un nodo XML: niente escape, i documenti fino al 2026 restano identici.
+  const causaliForfettario = dicitureForfettario.map((c) => `        <Causale>${c}</Causale>`).join('\n');
+
+  const causaleBollo = usaDicitureTestoUnico(fattura.data)
+    ? "Imposta di bollo assolta ai sensi dell'art. 6, comma 2, del DM 17 giugno 2014."
+    : "Imposta di bollo assolta in modo virtuale ai sensi dell'articolo 15 del d.p.r. 642/1972 e del DM 17/06/2014.";
 
   const datiBollo = fattura.bolloApplicabile
     ? `        <DatiBollo>
@@ -128,7 +194,7 @@ export function generaXmlFatturaPA(dati) {
   // data e fonte: una Divisa estera con importi in euro dichiarerebbe cifre sbagliate.
   const valutaFattura = fattura.valutaFattura ?? null;
   const causaleValuta = (valutaFattura && valutaFattura.codice !== 'EUR')
-    ? `\n        <Causale>Corrispettivo pari a ${formattaImporto(Math.round(importoTotale * Number(valutaFattura.cambio) * 100) / 100)} ${escapeXml(valutaFattura.codice)} al cambio ${Number(Number(valutaFattura.cambio).toFixed(6))} ${escapeXml(valutaFattura.codice)}/EUR del ${escapeXml(valutaFattura.dataQuotazione ?? '')} (fonte: ${escapeXml(valutaFattura.fonte ?? 'Banca d\'Italia')})</Causale>`
+    ? causali([`Corrispettivo pari a ${formattaImporto(Math.round(importoTotale * Number(valutaFattura.cambio) * 100) / 100)} ${valutaFattura.codice} al cambio ${Number(Number(valutaFattura.cambio).toFixed(6))} ${valutaFattura.codice}/EUR del ${valutaFattura.dataQuotazione ?? ''} (fonte: ${valutaFattura.fonte ?? 'Banca d\'Italia'})`])
     : '';
 
   const datiCassaPrevidenzialeXml = rivalsaInps > 0
@@ -142,9 +208,11 @@ export function generaXmlFatturaPA(dati) {
         </DatiCassaPrevidenziale>\n`
     : '';
 
-  // Fattura manuale (importo libero, senza timesheet): riga unica quantità 1.
-  const quantita = fattura.oreTotali ?? 1;
-  const prezzoUnitario = fattura.tariffaOraria ?? fattura.imponibile;
+  const riga = quantitaPrezzoXml(fattura);
+  // NumeroCivico è facoltativo ma, se presente, ha almeno un carattere: vuoto si omette.
+  const numeroCivico = testoXml(fornitore.numeroCivico).trim()
+    ? `\n        <NumeroCivico>${escapeXml(fornitore.numeroCivico)}</NumeroCivico>`
+    : '';
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <ns2:FatturaElettronica xmlns:ns2="http://ivaservizi.agenziaentrate.gov.it/docs/xsd/fatture/v1.2" versione="FPR12">
@@ -171,8 +239,7 @@ export function generaXmlFatturaPA(dati) {
         <RegimeFiscale>RF19</RegimeFiscale>
       </DatiAnagrafici>
       <Sede>
-        <Indirizzo>${escapeXml(fornitore.indirizzo)}</Indirizzo>
-        <NumeroCivico>${escapeXml(fornitore.numeroCivico)}</NumeroCivico>
+        <Indirizzo>${escapeXml(fornitore.indirizzo)}</Indirizzo>${numeroCivico}
         <CAP>${escapeXml(fornitore.cap)}</CAP>
         <Comune>${escapeXml(fornitore.comune)}</Comune>
         <Provincia>${escapeXml(fornitore.provincia)}</Provincia>
@@ -206,17 +273,16 @@ export function generaXmlFatturaPA(dati) {
         <Data>${escapeXml(fattura.data)}</Data>
         <Numero>${escapeXml(fattura.numero)}</Numero>
 ${datiBollo}${datiCassaPrevidenzialeXml}        <ImportoTotaleDocumento>${formattaImporto(importoTotale)}</ImportoTotaleDocumento>
-        <Causale>Operazione senza applicazione dell'IVA ai sensi dell'art.1, comma 58, Legge 190/2014, regime forfetario.</Causale>
-        <Causale>Operazione senza applicazione della ritenuta alla fonte a titolo di acconto ai sensi dell'art.1, comma 67, Legge 190/2014.</Causale>${fattura.bolloApplicabile ? `
-        <Causale>Imposta di bollo assolta in modo virtuale ai sensi dell'articolo 15 del d.p.r. 642/1972 e del DM 17/06/2014.</Causale>` : ''}${causaliEstereXml}${causaleValuta}${causaleBtc}
+${causaliForfettario}${fattura.bolloApplicabile ? `
+        <Causale>${causaleBollo}</Causale>` : ''}${causaliEstereXml}${causaleValuta}${causaleBtc}
       </DatiGeneraliDocumento>${datiFattureCollegate}
     </DatiGenerali>
     <DatiBeniServizi>
       <DettaglioLinee>
         <NumeroLinea>1</NumeroLinea>
         <Descrizione>${escapeXml(fattura.descrizione)}</Descrizione>
-        <Quantita>${formattaImporto(quantita)}</Quantita>
-        <PrezzoUnitario>${formattaImporto(prezzoUnitario)}</PrezzoUnitario>
+        <Quantita>${riga.quantita}</Quantita>
+        <PrezzoUnitario>${riga.prezzo}</PrezzoUnitario>
         <PrezzoTotale>${formattaImporto(fattura.imponibile)}</PrezzoTotale>
         <AliquotaIVA>0.00</AliquotaIVA>
         <Natura>${escapeXml(natura)}</Natura>
@@ -224,7 +290,7 @@ ${altriDatiInvCont}      </DettaglioLinee>
       <DatiRiepilogo>
         <AliquotaIVA>0.00</AliquotaIVA>
         <Natura>${escapeXml(natura)}</Natura>
-        <ImponibileImporto>${formattaImporto(fattura.imponibile)}</ImponibileImporto>
+        <ImponibileImporto>${formattaImporto(importoTotale)}</ImponibileImporto>
         <Imposta>0.00</Imposta>
       </DatiRiepilogo>
     </DatiBeniServizi>
@@ -236,5 +302,5 @@ ${datiPagamentoXml(fattura, importoTotale)}  </FatturaElettronicaBody>
 // Nome file conforme allo standard: IT<P.IVA>_<PROGRESSIVO>.xml. Il progressivo è
 // alfanumerico libero (spec FatturaPA, max 10 caratteri) — non un numero a lunghezza fissa.
 export function generaNomeFileXml(fornitore, progressivo) {
-  return `IT${fornitore.partitaIva}_${progressivo}.xml`;
+  return `IT${pulito(fornitore.partitaIva)}_${progressivo}.xml`;
 }

@@ -13,6 +13,17 @@ function formattaData(isoDate) {
   return `${giorno}/${mese}/${anno}`;
 }
 
+// Stesso criterio di backend/src/lib/diciture.js (diciture forfettarie in base alla data del documento).
+const usaDicitureTestoUnico = (data) => /^\d{4}-\d{2}-\d{2}$/.test(data ?? '') && data >= '2027-01-01';
+
+// Fatture dal 2027 in N2.1 (estero): al posto della lett. a), solo nazionale, va la causale estera congelata.
+// Stesso criterio di fatturaPaXmlGenerator.js; null = dicitura nazionale.
+function causaliIvaEstere({ data, trattamentoEstero: t }) {
+  if (!usaDicitureTestoUnico(data) || t?.natura !== 'N2.1') return null;
+  const causali = (t.causali ?? []).filter((c) => c?.trim());
+  return causali.length ? causali : [`${t.intrastat ? 'Inversione contabile. ' : ''}Operazione non soggetta ad IVA per mancanza del requisito di territorialità.`];
+}
+
 const ETICHETTE_MODALITA = { MP01: 'Contanti', MP02: 'Assegno', MP05: 'Bonifico', MP08: 'Carta di pagamento', MP19: 'Addebito diretto SEPA', BTC: 'Bitcoin' };
 
 // Stesso criterio di backend/src/lib/pagamento.js, per l'anteprima di una fattura non ancora generata.
@@ -76,6 +87,8 @@ export function preparaDatiFattura(props) {
     ...props,
     pagamento: preparaPagamento(props.pagamento, props),
     dataFormattata: formattaData(props.data),
+    dicitureTestoUnico: usaDicitureTestoUnico(props.data),
+    causaliIvaEstere: causaliIvaEstere(props),
     imponibileFormattato: formattaEuro(props.imponibile),
     nettoAPagareFormattato: formattaEuro(props.nettoAPagare),
     rivalsaInpsFormattato: formattaEuro(props.rivalsaInps ?? 0),

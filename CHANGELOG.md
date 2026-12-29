@@ -6,6 +6,137 @@ Formato basato su [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/).
 
 ## [Unreleased]
 
+## [1.19.0] - 2026-12-29
+
+### Added
+- **Metodo di ogni incasso**
+  - Nella tappa «Incassa» si può indicare il metodo di ciascun incasso
+  - L'export per il commercialista riporta il metodo indicato
+  - «Bitcoin» si indica solo registrando l'incasso in BTC, che salva la transazione
+- **Bollo trimestrale pagato**
+  - Ogni trimestre si può segnare come pagato, con possibilità di annullare
+  - I promemoria e l'assistente AI non considerano più dovuto il bollo segnato come pagato
+- **Anno di riferimento dei versamenti INPS**
+  - Il nuovo versamento INPS può indicare l'anno a cui si riferisce
+  - La stima degli F24 e il prospetto della dichiarazione usano gli acconti registrati con quell'anno
+  - Per farli contare, eliminare e reinserire i versamenti INPS già registrati senza anno
+- **Importazione ZIP senza cartella archivio SDI**
+  - Un solo avviso spiega che le ricevute non si possono importare, con il collegamento alle Impostazioni
+- **Regole fiscali 2027**
+  - Incluse le regole 2027, con i riferimenti ai Testi unici in vigore dal 1 gennaio; vanno confermate in Impostazioni
+  - I valori non ancora pubblicati (INPS, soglie in attesa della legge di bilancio) restano segnati come provvisori anche dopo la conferma
+  - Il piano F24 avvisa quando gli acconti INPS dell'anno successivo usano gli ultimi valori pubblicati
+
+### Changed
+- **Diciture del regime forfettario dal 2027 (D.Lgs. 117/2026)**
+  - Fatture (file XML e PDF) e note di credito (file XML) con data dal 1 gennaio 2027 citano gli artt. 234 (IVA) e 235 (ritenuta d'acconto)
+  - La dicitura sulla ritenuta dichiara che il reddito è soggetto a imposta sostitutiva
+  - La dicitura del bollo cita dal 1 gennaio 2027 solo l'art. 6, comma 2, del DM 17 giugno 2014, in tutti i modelli di stampa
+  - Le fatture a clienti esteri fuori campo IVA (natura N2.1) non richiamano l'art. 234 e mantengono la dicitura estera
+  - Fino al 31 dicembre 2026 restano le diciture precedenti, anche ristampando o rigenerando in seguito
+  - Anche la nota di credito di un cliente estero usa le diciture in vigore alla sua data
+- **Privacy e consenso all'AI**
+  - L'informativa elenca tutti i servizi contattati e i dati inviati
+  - Il consenso permanente va dato di nuovo, perché il testo è cambiato
+  - Il salvataggio delle Impostazioni non riporta il consenso a un valore precedente
+- **Pagina F24**
+  - Fino al secondo acconto (30 novembre, o il primo giorno lavorativo dopo) si apre sull'anno precedente, se contiene scadenze, crediti o versamenti
+  - Dopo quella data si apre sull'anno in corso
+  - «Versato» e «Residuo da versare» non contano più i contributi INPS
+- **Prospetto per la dichiarazione**
+  - L'intestazione indica il modello «Redditi PF» dell'anno successivo a quello d'imposta
+  - Il PDF e il quadro RW avvisano quando i righi sono stati verificati sul modello di un altro anno
+- **Regole fiscali**
+  - I campi che non cambiano i calcoli sono indicati come «solo informativo»
+- **Date in formato italiano**
+  - Riepilogo prima dell'invio allo SDI
+  - Nota di credito
+  - Elenco dei versamenti F24
+  - Tabelle di importazione
+- **Pagina Fatture**
+  - Il sottotitolo indica che la tariffa oraria si imposta nella scheda del cliente
+- **Messaggi PEC e SDI mai inviati all'AI**
+  - Rimossa l'opzione nascosta che permetteva di inviare all'AI il contenuto dei messaggi dello SDI ricevuti via PEC
+  - Se era stata attivata nel file di configurazione, ora non ha più effetto e non viene inviato nulla
+- **Soglia annua uguale in dashboard e in fattura**
+  - La dashboard usa la soglia delle regole fiscali dell'anno, come l'emissione della fattura
+  - In Impostazioni il campo della soglia è in sola lettura; per un limite più basso c'è «Limite personale di sicurezza»
+- **Riferimenti di legge del forfettario dal 2027**
+  - Aiuto, nota sull'aliquota del 5% e spiegazione AI citano il D.Lgs. 117/2026 per il periodo dal 1 gennaio 2027
+- **Guida al login con Google**
+  - Le istruzioni spiegano passo per passo come ottenere Client ID e Client Secret nella console di Google
+  - Il Client Secret si inserisce solo in Impostazioni → Login: se è scritto nel file di configurazione del backend non ha effetto e il login resta disattivato
+  - Chi lo aveva messo nel file deve inserirlo di nuovo nelle Impostazioni, controllare che compaia «Login attivo» e poi cancellare quella riga
+
+### Fixed
+- **Acconti e crediti di INPS e imposta**
+  - I due acconti INPS sono uguali (40% e 40%) invece di 32% e 48%
+  - Nessun credito stimato per un anno ancora aperto o senza acconti registrati
+  - Il testo sui crediti non promette più la compensazione automatica: vanno riportati a mano nel modello F24
+- **F24 stimato senza maggiorazione non dovuta**
+  - Le righe di saldo e primo acconto e il PDF precompilato non comprendono più la maggiorazione dello 0,40%, e la loro somma è il «Totale»
+  - Chi paga nel periodo di differimento scarica il PDF con maggiorazione dal nuovo pulsante «Scarica F24 con maggiorazione»
+- **Soglie degli acconti**
+  - L'acconto dell'imposta sostitutiva non è dovuto solo sotto 52 euro
+  - È in unica soluzione a novembre se la prima rata non supera 103 euro
+  - Le stesse soglie valgono per gli acconti sulle cripto-attività (codici 1728 e 1729)
+  - Il saldo sulle cripto-attività (codice 1727) si versa solo sopra 12 euro
+- **Bollo trimestrale rinviato**
+  - Ogni trimestre mantiene il proprio codice tributo (2521, 2522, 2523), anche con un versamento unico
+  - A 5.000 euro esatti il versamento non si rinvia
+  - Il II trimestre si rinvia anche quando il I è a zero
+  - La scadenza di fine febbraio negli anni bisestili è il 29
+- **Scadenze**
+  - A gennaio e febbraio restano visibili il IV trimestre di bollo e Intrastat e la IV rata INPS dell'anno precedente
+  - Una proroga sposta solo la scadenza a cui si riferisce
+  - Le proroghe sono ricontrollate più spesso, in particolare da maggio a luglio
+  - Quando le regole dell'anno non sono ancora pubblicate, l'avviso lo dice invece di chiederne la conferma
+- **File XML della fattura**
+  - Corretti il riepilogo IVA con la rivalsa INPS (errore SDI 00422) e le ore con molti decimali (errore SDI 00423)
+  - Il numero civico vuoto viene omesso
+  - Apostrofi, virgolette, trattini lunghi e simbolo dell'euro vengono sostituiti con caratteri ammessi
+  - Caratteri non ammessi, testi troppo lunghi, numero civico non valido e numero fattura non valido (errore SDI 00425) sono segnalati prima dell'invio
+  - Le causali lunghe vengono divise
+  - Provincia, codice fiscale, codice destinatario e CAP sono scritti nel formato richiesto
+  - Una fattura estera salvata senza i dati per clienti esteri chiede di essere rigenerata
+- **Fatture estere**
+  - L'anteprima mostra le diciture in base alla data della fattura
+  - Chi aveva confermato le regole fiscali prima dell'introduzione del Testo unico IVA ottiene le nuove diciture senza dover confermare di nuovo
+- **Importazione di file XML**
+  - La rivalsa INPS viene letta
+  - Le ore con più decimali già salvate non sono più sostituite da quelle arrotondate
+- **Scarto SDI**
+  - Il suggerimento del codice 00301 indica dove correggere la partita IVA del fornitore
+  - Il suggerimento del codice 00305 indica la scheda del cliente
+  - Il suggerimento del codice 00404 spiega cosa controllare in Fatture e Corrispettivi e non propone più un rimedio che non funziona
+- **Promemoria di scarto**
+  - Nessun promemoria per una fattura reinviata e in attesa di risposta
+  - Il termine di 5 giorni si conta a giorni di calendario italiani, escluso quello di ricezione dello scarto
+  - Un file fattura illeggibile non ferma più i promemoria delle altre
+  - Senza una data di scarto leggibile, il promemoria ricorda il termine di 5 giorni senza contare i giorni residui
+- **Ricevute SDI**
+  - L'esito del cliente con rifiuto (EC02) non risulta più accettato
+  - Riconosciuta la ricevuta di impossibilità di recapito del flusso tra privati
+  - Riconosciuto anche il file dei metadati del flusso tra privati, oltre a quello della Pubblica Amministrazione
+- **Fatture d'acquisto arrivate via PEC**
+  - Restano non lette nella casella, perché l'app non le archivia
+  - Sono segnalate con una sola notifica, anche quando l'email è priva di identificativo
+- **Email allegate danneggiate nei messaggi dello SDI**
+  - Se un'email contenuta nel messaggio è illeggibile, il messaggio resta non letto nella casella
+  - L'errore è scritto nel registro dell'app una sola volta
+- **Importazione dal Cassetto Fiscale**
+  - L'esito positivo compare come conferma, non più come errore
+- **Impaginazione e testi**
+  - Il pulsante «Genera fattura» non termina più con «n.» senza numero
+  - Nel riepilogo «Regole fiscali» etichette e valori non sono più attaccati
+  - Il suggerimento «?» non esce più dal bordo dello schermo e non viene tagliato nelle tabelle
+  - Il popup del codice di GitHub Copilot è leggibile con il tema chiaro
+  - Il campo importo della nota di credito ha lo stesso stile degli altri campi
+  - L'esempio nella casella della chat non è più tagliato
+- **Rimandi nelle Impostazioni**
+  - La nota di «Backup Automatico» non indica più una voce che non esiste
+  - La nota di «Regole fiscali» non indica più una sezione che non esiste
+
 ## [1.18.0] - 2026-12-26
 
 ### Added

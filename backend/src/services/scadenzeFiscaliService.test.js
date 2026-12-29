@@ -1,6 +1,10 @@
-import { test } from 'node:test';
+import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { prossimoResetQuotaGemini, scadenzeBaseAnno } from './scadenzeFiscaliService.js';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { prossimoResetQuotaGemini, scadenzeBaseAnno, applicaProroghe, prossimeScadenzeFiscali } from './scadenzeFiscaliService.js';
+import { readJson, writeJson, setDataDir } from '../lib/jsonStore.js';
 
 test('prossimoResetQuotaGemini ritorna mezzanotte Pacific successiva alla data errore', () => {
   const errore = new Date('2026-09-03T20:03:36.949Z'); // 13:03 Pacific
@@ -89,4 +93,48 @@ test('scadenzeBaseAnno: con gestione separata niente rate fisse artigiani/commer
   assert.equal(scadenzeBaseAnno(2026, 'gestioneSeparata').length, 4);
   assert.equal(tipi('').filter((t) => t === 'INPS artigiani/commercianti').length, 4);
   assert.equal(tipi('altra').filter((t) => t === 'INPS artigiani/commercianti').length, 4);
+});
+
+test('applicaProroghe: ogni proroga sposta solo la riga dello stesso tipo più vicina per data', () => {
+  const base = scadenzeBaseAnno(2026);
+  const date = (voci, tipo) => voci.filter((v) => v.tipo === tipo).map((v) => v.data);
+  const giugno = applicaProroghe(base, [{ tipo: 'INPS gestione separata', data: '2026-07-20' }]);
+  assert.deepEqual(date(giugno, 'INPS gestione separata'), ['2026-07-20', '2026-11-30']);
+  assert.deepEqual(date(giugno, 'II acconto imposta sostitutiva'), ['2026-11-30']);
+  const rata = applicaProroghe(base, [{ tipo: 'INPS artigiani/commercianti', data: '2026-09-15' }]);
+  assert.deepEqual(date(rata, 'INPS artigiani/commercianti'), ['2026-05-18', '2026-09-15', '2026-11-16', '2027-02-16']);
+  // Proroghe di un altro anno o senza data leggibile: niente.
+  assert.deepEqual(applicaProroghe(base, [{ tipo: 'INPS gestione separata', data: '2025-07-21' }, { tipo: 'INPS gestione separata', data: 'presto' }]), base);
+});
+
+test('proroghe: anno corrente nella cache, 7 giorni di validità a giugno e 30 a gennaio', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'proroghe-'));
+  setDataDir(dir);
+  // Nei test l'AI è disattivata: un nuovo tentativo si riconosce da ultimoErroreIl.
+  const tentato = async (oggi, giorniFa, annoCache = new Date(oggi).getFullYear()) => {
+    mock.timers.enable({ apis: ['Date'], now: new Date(oggi) });
+    await writeJson('scadenzeFiscali.json', { anno: annoCache, aggiornatoIl: new Date(Date.now() - giorniFa * 86_400_000).toISOString(), proroghe: [{ tipo: 'INPS gestione separata', data: `${annoCache}-07-20` }], fonte: 'prova' });
+    const { fonte } = await prossimeScadenzeFiscali();
+    const cache = await readJson('scadenzeFiscali.json');
+    mock.timers.reset();
+    return { tentato: Boolean(cache.ultimoErroreIl), fonte, proroghe: cache.proroghe };
+  };
+  try {
+    assert.equal((await tentato('2026-06-15T10:00:00Z', 8)).tentato, true);
+    assert.equal((await tentato('2026-06-15T10:00:00Z', 6)).tentato, false);
+    assert.equal((await tentato('2027-01-15T10:00:00Z', 29)).tentato, false);
+    assert.equal((await tentato('2027-01-15T10:00:00Z', 31)).tentato, true);
+    // 00:30 del 1° maggio a Roma, ancora aprile in UTC: vale già la validità di 7 giorni.
+    const fuso = process.env.TZ;
+    process.env.TZ = 'UTC';
+    try {
+      assert.equal((await tentato('2027-04-30T22:30:00Z', 8)).tentato, true);
+    } finally {
+      if (fuso === undefined) delete process.env.TZ; else process.env.TZ = fuso;
+    }
+    const capodanno = await tentato('2027-01-02T10:00:00Z', 5, 2026);
+    assert.deepEqual([capodanno.tentato, capodanno.fonte, capodanno.proroghe], [true, 'base', undefined]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

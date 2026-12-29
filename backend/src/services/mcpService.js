@@ -7,7 +7,7 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { getConfig, salvaMcp } from './configService.js';
 import { calcolaDashboardForfettario, tutteLeFattureRisolte } from './forfettarioService.js';
-import { scadenzeBaseAnno } from './scadenzeFiscaliService.js';
+import { scadenzeBaseAnno, conArretrate } from './scadenzeFiscaliService.js';
 import { listF24 } from './f24StateService.js';
 import { scadenzeBollo } from './bolloTrimestrale.js';
 import { creditiConResiduo } from './creditiService.js';
@@ -26,7 +26,7 @@ export const TOOLS = [
   { name: 'riepilogo_anno', description: 'Riepilogo forfettario dell\'anno: fatturato, incassato, da incassare, percentuale di soglia 85.000 € e di uscita immediata 100.000 €, aliquota e imposta stimata.', inputSchema: SCHEMA_ANNO },
   { name: 'scadenze_fiscali', description: 'Scadenze fiscali ordinarie dell\'anno (imposta sostitutiva, INPS). Date base senza proroghe.', inputSchema: SCHEMA_ANNO },
   { name: 'versamenti_f24', description: 'F24 dell\'anno con stato (da pagare, programmato, pagato, annullato), data, totale e righe per codice tributo.', inputSchema: SCHEMA_ANNO },
-  { name: 'bollo_trimestrale', description: 'Bollo virtuale sulle fatture: importo e scadenza di versamento per trimestre, con eventuale rinvio.', inputSchema: SCHEMA_ANNO },
+  { name: 'bollo_trimestrale', description: 'Bollo virtuale sulle fatture: quanto resta da versare a ogni scadenza (con eventuale rinvio) e trimestri già segnati come pagati.', inputSchema: SCHEMA_ANNO },
   { name: 'crediti_f24', description: 'Crediti compensabili in F24 con residuo disponibile e data da cui sono utilizzabili.', inputSchema: { type: 'object', properties: {} } },
   {
     name: 'fatture_lista',
@@ -91,8 +91,10 @@ export function proiettaBollo(bollo) {
       anno: bollo.anno,
       importo: s.importo,
       scadenza: s.data,
-      rinviato: /rinvio/.test(s.righe?.[0]?.descrizione ?? ''),
+      rinviato: Boolean(s.righe?.some((r) => /rinvio/.test(r.descrizione ?? ''))),
     })),
+    // Trimestri di origine segnati come versati: non sono più dovuti, salvo il residuo già incluso in `trimestri`.
+    pagati: (bollo.trimestri ?? []).filter((q) => q.pagato > 0).map((q) => ({ trim: q.trimestre, anno: q.anno, importoPagato: q.pagato, segnatoIl: q.pagatoIl, residuo: q.residuo })),
   };
 }
 
@@ -137,7 +139,10 @@ export async function callTool(name, args = {}) {
     case 'scadenze_fiscali':
       // ponytail: date base, non prossimeScadenzeFiscali() — quella può lanciare una ricerca AI
       // (quota + invio dati a terzi) e un server di sola lettura non deve avere effetti. Proroghe: aggiungere solo leggendo la cache.
-      return proiettaScadenze(scadenzeBaseAnno(annoDa(args), (await getConfig()).forfettario?.gestionePrevidenziale));
+    {
+      const { gestionePrevidenziale } = (await getConfig()).forfettario ?? {};
+      return proiettaScadenze(conArretrate((a) => scadenzeBaseAnno(a, gestionePrevidenziale), annoDa(args)));
+    }
     case 'versamenti_f24':
       return proiettaF24(await listF24(annoDa(args)));
     case 'bollo_trimestrale':

@@ -5,14 +5,15 @@
 // hardcodate qui (funzione scadenzeBaseAnno) invece di richiederle a un modello ogni volta.
 // Il rischio reale è la proroga: quasi ogni anno un DPCM sposta il termine ordinario (es. 30
 // giugno → 31 luglio con maggiorazione). Per questo si tiene comunque un controllo via Gemini/
-// Claude con ricerca web, ma solo 1 volta l'anno (cache 365gg) e mai bloccante: se l'AI non è
-// configurata o fallisce, la dashboard mostra comunque le date ordinarie invece di un errore.
+// Claude con ricerca web, con cache (7 giorni da maggio a luglio, quando escono le proroghe; 30 negli
+// altri mesi) e mai bloccante: se l'AI non è configurata o fallisce, la dashboard mostra comunque le date ordinarie invece di un errore.
 import { readJson, writeJson } from '../lib/jsonStore.js';
 import { chiamaAI } from './aiRouterService.js';
 import { getConfig } from './configService.js';
 
 const FILE = 'scadenzeFiscali.json';
-const GIORNI_VALIDITA_CACHE = 365;
+// Una proroga vale per la scadenza dello stesso tipo che la precede di al massimo tanti giorni.
+const GIORNI_MASSIMI_PROROGA = 120;
 
 // Festività nazionali italiane fisse (mese, giorno). Pasquetta è calcolata a parte (algoritmo
 // di Gauss, data mobile). Sufficienti per lo spostamento scadenze: non serve un calendario
@@ -104,6 +105,17 @@ export function scadenzeBaseAnno(anno, gestionePrevidenziale = '') {
     .sort((x, y) => x.data.localeCompare(y.data));
 }
 
+// Data odierna in Europe/Rome, AAAA-MM-GG: decide anno e mese correnti anche a cavallo di mezzanotte.
+export const oggiRoma = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Rome' });
+
+// Le scadenze di un anno di competenza possono cadere nel successivo (IV rata fissa a febbraio, Intrastat del IV
+// trimestre a gennaio): nell'anno in corso si aggiungono quelle dell'anno prima non ancora passate.
+export function conArretrate(genera, anno) {
+  const oggi = oggiRoma();
+  const arretrate = anno === Number(oggi.slice(0, 4)) ? genera(anno - 1).filter((s) => s.data >= oggi) : [];
+  return [...arretrate, ...genera(anno)].sort((a, b) => a.data.localeCompare(b.data));
+}
+
 // La quota gratuita Gemini (in particolare con google_search, molto più bassa della quota
 // generateContent semplice) si resetta a mezzanotte Pacific Time, non dopo un tempo fisso
 // dall'errore: ritentare ogni ora contro una quota giornaliera esaurita è inutile finché
@@ -116,8 +128,8 @@ export function prossimoResetQuotaGemini(daErrore) {
   return new Date(daErrore.getTime() + differenzaMs);
 }
 
-const PROMPT = `Per un libero professionista italiano in regime forfettario (persona fisica, partita IVA,
-no dipendenti), per l'anno ${new Date().getFullYear()} verifica con ricerca web:
+const promptProroghe = (anno) => `Per un libero professionista italiano in regime forfettario (persona fisica, partita IVA,
+no dipendenti), per l'anno ${anno} verifica con ricerca web:
 1. Eventuali proroghe ufficiali (DPCM o decreto) ai termini ordinari di versamento di imposta
    sostitutiva o contributi INPS gestione separata/artigiani-commercianti rispetto alle scadenze
    standard (30 giugno, 30 novembre, 16 maggio, 20 agosto, 16 novembre, 16 febbraio).
@@ -141,7 +153,8 @@ function estraiArrayJson(testo) {
 function cacheValida(cache, anno) {
   if (!cache?.aggiornatoIl || !Array.isArray(cache.proroghe) || cache.anno !== anno) return false;
   const giorni = (Date.now() - new Date(cache.aggiornatoIl).getTime()) / 86_400_000;
-  return giorni < GIORNI_VALIDITA_CACHE;
+  const mese = Number(oggiRoma().slice(5, 7));
+  return giorni < (mese >= 5 && mese <= 7 ? 7 : 30);
 }
 
 function ritentareDopoErrore(cache) {
@@ -151,10 +164,10 @@ function ritentareDopoErrore(cache) {
   return Date.now() >= prossimoResetQuotaGemini(new Date(cache.ultimoErroreIl)).getTime();
 }
 
-async function interrogaAI() {
+async function interrogaAI(anno) {
   // Questa ricerca richiede web search: usiamo solo provider API (soloApiKey) con i tool
   // specifici per Gemini e Claude, che supportano grounding/web search.
-  const { testo, fonte } = await chiamaAI(PROMPT, {
+  const { testo, fonte } = await chiamaAI(promptProroghe(anno), {
     soloApiKey: true,
     strumentiGemini: [{ google_search: {} }],
     strumentiClaude: [{ type: 'web_search_20260209', name: 'web_search', max_uses: 3 }],
@@ -164,11 +177,21 @@ async function interrogaAI() {
   return { proroghe, fonte };
 }
 
-// Applica eventuali proroghe (stesso "tipo") sopra le date base, sostituendone la data/descrizione.
-function applicaProroghe(base, proroghe) {
+// Applica le proroghe sopra le date base. Ogni proroga sposta una sola riga: quella dello stesso "tipo" con
+// l'ultima data ordinaria non successiva alla nuova (7 giorni di tolleranza per le date su festivi), così una
+// proroga di giugno non tocca novembre e una di un altro anno non tocca niente.
+export function applicaProroghe(base, proroghe) {
   if (!proroghe?.length) return base;
+  const giorni = (da, a) => (Date.parse(a) - Date.parse(da)) / 86_400_000;
+  const spostate = new Map();
+  for (const p of proroghe) {
+    const voce = base
+      .filter((v) => v.tipo === p.tipo && giorni(v.data, p.data) >= -7 && giorni(v.data, p.data) <= GIORNI_MASSIMI_PROROGA)
+      .sort((a, b) => b.data.localeCompare(a.data))[0];
+    if (voce) spostate.set(voce, p);
+  }
   const risultato = base.map((voce) => {
-    const proroga = proroghe.find((p) => p.tipo === voce.tipo);
+    const proroga = spostate.get(voce);
     if (!proroga) return voce;
     return {
       ...voce,
@@ -186,17 +209,19 @@ function applicaProroghe(base, proroghe) {
 // note via AI. Non solleva mai errore bloccante: se l'AI non è configurata o fallisce, restituisce
 // comunque le date ordinarie con fonte 'base'.
 export async function prossimeScadenzeFiscali() {
-  const anno = new Date().getFullYear();
-  const base = scadenzeBaseAnno(anno, (await getConfig()).forfettario?.gestionePrevidenziale);
+  const anno = Number(oggiRoma().slice(0, 4));
+  const { gestionePrevidenziale } = (await getConfig()).forfettario ?? {};
+  const base = conArretrate((a) => scadenzeBaseAnno(a, gestionePrevidenziale), anno);
 
   let cache = await readJson(FILE, null);
   if (!cacheValida(cache, anno) && ritentareDopoErrore(cache)) {
     try {
-      const { proroghe, fonte } = await interrogaAI();
+      const { proroghe, fonte } = await interrogaAI(anno);
       cache = { anno, aggiornatoIl: new Date().toISOString(), proroghe, fonte };
       await writeJson(FILE, cache);
     } catch (err) {
-      cache = { ...cache, anno, ultimoErroreIl: new Date().toISOString() };
+      // Le proroghe di un altro anno non passano sotto quello nuovo.
+      cache = { ...(cache?.anno === anno ? cache : {}), anno, ultimoErroreIl: new Date().toISOString() };
       await writeJson(FILE, cache);
     }
   }

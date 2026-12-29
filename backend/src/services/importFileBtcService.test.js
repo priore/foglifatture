@@ -1,3 +1,4 @@
+import { VERSIONE_CONSENSO_AI } from '../lib/informativaAi.js';
 import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -112,9 +113,11 @@ test('parseJsonImport: lista e oggetto transactions, timestamp unix', () => {
 test('formato sconosciuto: richiede autorizzazione, poi propone mapping validato', async () => {
   const csv = 'Giorno,Quantita,Wallet\n2026-03-15,0.5,bc1qsegretissimoindirizzo000000000000\n';
   await assert.rejects(importaDaFile(csv, { config: { ai: {} } }), { codice: 'AUTORIZZAZIONE_RICHIESTA' });
+  // Consenso dato a un testo precedente: non vale.
+  await assert.rejects(importaDaFile(csv, { config: { ai: { autorizzaDatiFiscali: true } } }), { codice: 'AUTORIZZAZIONE_RICHIESTA' });
   let promptInviato;
   const ai = async (p) => { promptInviato = p; return { testo: 'ok {"colonnaData":0,"colonnaImporto":1,"unita":"btc"}' }; };
-  const r = await importaDaFile(csv, { config: { ai: { autorizzaDatiFiscali: true } }, ai });
+  const r = await importaDaFile(csv, { config: { ai: { autorizzaDatiFiscali: true, versioneConsenso: VERSIONE_CONSENSO_AI } }, ai });
   assert.equal(r.richiedeMapping, true);
   assert.equal(r.mappingProposto.colonnaImporto, 1);
   assert.ok(!promptInviato.includes('segretissimo'));

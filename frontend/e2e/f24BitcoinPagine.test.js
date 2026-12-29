@@ -50,8 +50,24 @@ test('F24: download fermo finché «Ho verificato gli importi», rateizzazione, 
   assert.match(await scarica.getAttribute('title'), /Ho verificato gli importi/);
   await stimati.getByText('Ho verificato gli importi').first().click();
   assert.equal(await scarica.isEnabled(), true);
-  const [finestra] = await Promise.all([page.waitForEvent('popup'), scarica.click()]);
-  await finestra.close();
+  // La prima scadenza ha la maggiorazione: due PDF, scelti in modo esplicito.
+  const conMaggiorazione = stimati.getByRole('button', { name: 'Scarica F24 con maggiorazione' }).first();
+  assert.equal(await conMaggiorazione.isEnabled(), true);
+  for (const [bottone, query] of [[scarica, ''], [conMaggiorazione, '?maggiorazione=1']]) {
+    const richiesta = page.context().waitForEvent('request', (r) => r.url().includes('/f24/0/pdf'));
+    const [finestra] = await Promise.all([page.waitForEvent('popup'), bottone.click()]);
+    assert.equal(new URL((await richiesta).url()).search, query);
+    await finestra.close();
+  }
+  // Novembre non ha maggiorazione: il pulsante c'è, spento, con il motivo scritto anche dopo la verifica.
+  const novembre = stimati.locator('.f24-tl-item').nth(1);
+  await novembre.locator('.f24-tl-head').click();
+  await novembre.getByText('Ho verificato gli importi').click();
+  const spento = novembre.getByRole('button', { name: 'Scarica F24 con maggiorazione' });
+  assert.equal(await spento.isDisabled(), true);
+  assert.equal(await spento.getAttribute('title'), 'Questa scadenza non prevede maggiorazione');
+  await novembre.getByText('Questa scadenza non prevede maggiorazione.').waitFor();
+  assert.equal(await novembre.getByRole('button', { name: 'Scarica F24 (precompilato)' }).isEnabled(), true);
 
   const { corpo } = await ui.amb.api('GET', '/api/forfettario/versamenti-stimati?anno=2026');
   const max = corpo._dettagli?.maxRate ?? 1;
@@ -71,6 +87,9 @@ test('F24: download fermo finché «Ho verificato gli importi», rateizzazione, 
   await carta('Bollo trimestrale').waitFor();
   const lm = page.getByRole('link', { name: 'Scarica PDF quadro LM' });
   assert.match(await lm.getAttribute('href'), /2026/);
+  // Intestazione del prospetto: il modello è quello dell'anno successivo al periodo d'imposta.
+  assert.match(await page.locator('.pd-periodo').textContent(), /Redditi PF 2027 · Periodo d'imposta 2026/);
+  await page.getByText(/I righi sono verificati sul modello Redditi PF 2026/).waitFor();
   assert.equal(await lm.getAttribute('target'), '_blank');
   ui.verificaNessunErrore();
 });

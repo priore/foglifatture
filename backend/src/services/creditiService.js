@@ -7,6 +7,7 @@
 // La compensazione verticale (stesso codice tributo) è esente dal limite (Ris. 110/E/2019).
 import { readJson, writeJson } from '../lib/jsonStore.js';
 import { randomUUID } from 'node:crypto';
+import { consensoAiValido } from '../lib/informativaAi.js';
 
 const FILE_CREDITI = 'crediti.json';
 const FILE_F24 = 'f24.json';
@@ -181,10 +182,10 @@ Suggerisci in italiano, massimo 6 righe, in che ordine usare i crediti (prima i 
 }
 
 // Suggerisce l'ordine di utilizzo dei crediti via AI. I dati inviati (importi, codici tributo) sono
-// fiscali personali: serve config.ai.autorizzaDatiFiscali oppure conferma esplicita per questa chiamata.
+// fiscali personali: serve il consenso permanente valido (consensoAiValido) oppure conferma esplicita per questa chiamata.
 // `scadenze` arriva già calcolato dalla route (stimaVersamenti), per non accoppiare i due service.
 export async function suggerisciOrdineCrediti({ config, scadenze, soglia, conferma = false }) {
-  if (!config?.ai?.autorizzaDatiFiscali && conferma !== true) {
+  if (!consensoAiValido(config) && conferma !== true) {
     const err = new Error('Invio dati fiscali all\'AI non autorizzato');
     err.codice = 'AUTORIZZAZIONE_RICHIESTA';
     throw err;

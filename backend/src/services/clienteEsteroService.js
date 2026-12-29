@@ -13,6 +13,9 @@
 //
 // Fuori scope: servizi elettronici a privati UE (OSS, art. 7-octies).
 
+// Paese del cliente; vuoto o assente (dati salvati da versioni precedenti) vale Italia.
+export const paeseDi = (cliente) => String(cliente?.paese ?? '').trim().toUpperCase() || 'IT';
+
 /**
  * @param {object} cliente - dati cliente da config (paese, tipo, servizi7Septies)
  * @param {object} regole  - pacchetto regole anno da regoleFiscaliService.regoleAnno()
@@ -20,7 +23,7 @@
  * @returns {{ estero: boolean, natura: string, causali: string[], intrastat: boolean }}
  */
 export function trattamentoCliente(cliente, regole, dataFattura) {
-  const paese = (cliente.paese ?? 'IT').toUpperCase();
+  const paese = paeseDi(cliente);
   const tipo = cliente.tipo ?? 'azienda';
   const servizi7Septies = cliente.servizi7Septies ?? false;
 
@@ -74,6 +77,15 @@ export function trattamentoCliente(cliente, regole, dataFattura) {
 
   // B2C extra-UE senza art. 7-septies: trattamento ordinario forfettario
   return { estero: true, natura: 'N2.2', causali: null, intrastat: false };
+}
+
+// Natura IVA e diciture per un cliente estero a quella data; null per i clienti italiani o senza regole leggibili.
+export function trattamentoEsteroAllaData(cliente, regole, data) {
+  if (!cliente || !regole) return null;
+  try {
+    const t = trattamentoCliente(cliente, regole, data);
+    return t.estero ? t : null;
+  } catch { return null; }
 }
 
 /**

@@ -1,10 +1,15 @@
+import { VERSIONE_CONSENSO_AI } from '../lib/informativaAi.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chat, estraiAzione, costruisciPromptChat } from './chatService.js';
 
-const config = { ai: { autorizzaDatiFiscali: true } };
+const config = { ai: { autorizzaDatiFiscali: true, versioneConsenso: VERSIONE_CONSENSO_AI } };
 const domanda = [{ ruolo: 'utente', testo: 'Quanto ho incassato?' }];
 const aiScript = (...risposte) => { const r = [...risposte]; return async () => ({ testo: r.shift() }); };
+
+test('chat: flag senza la versione corrente del consenso → richiede autorizzazione', async () => {
+  await assert.rejects(chat({ config: { ai: { autorizzaDatiFiscali: true } }, messaggi: domanda, ai: aiScript() }), { codice: 'AUTORIZZAZIONE_RICHIESTA' });
+});
 
 test('estraiAzione: tool, risposta, JSON dentro testo, testo libero', () => {
   assert.deepEqual(estraiAzione('{"tool":"riepilogo_anno","args":{"anno":2026}}'), { tool: 'riepilogo_anno', args: { anno: 2026 } });

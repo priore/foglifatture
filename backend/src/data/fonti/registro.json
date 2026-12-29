@@ -58,7 +58,7 @@
   {
     "id": "dlgs33-2025",
     "ente": "Presidenza del Consiglio dei Ministri",
-    "titolo": "D.Lgs. 24 marzo 2025, n. 33 — artt. 10-11 (Testo unico versamenti e riscossione)",
+    "titolo": "D.Lgs. 24 marzo 2025, n. 33 — estratti artt. 3, 5, 8, 10, 11, 72, 243 (Testo unico versamenti e riscossione)",
     "tipo": "decreto-legislativo",
     "url": "https://www.normattiva.it/eli/id/2025/03/26/25G00044/CONSOLIDATED/20260807",
     "urlDownload": "https://www.gazzettaufficiale.it/eli/gu/2025/03/26/71/so/8/sg/pdf",
@@ -66,8 +66,8 @@
     "selettoreContenuto": null,
     "file": "testi/dlgs33-2025.txt",
     "sha256Originale": "4727ffe84908aeee9962496353e64e6d332e877747afb4b8269a46ebf968127b",
-    "consultatoIl": "2026-10-10",
-    "note": "Art. 10 (pagamenti rateali) e art. 11 (differimento agosto). Sostituisce D.Lgs. 241/97 art. 20."
+    "consultatoIl": "2026-12-29",
+    "note": "Art. 10 (pagamenti rateali) e art. 11 (differimento agosto). Sostituisce D.Lgs. 241/97 art. 20. Si applica dal 1/1/2027 (DL 200/2025 art. 4 c. 4). Estratti: art. 3 cc. 1 e 10, art. 5 c. 7, art. 8 cc. 1, 3 e 4, art. 72 cc. 1 e 4, art. 243 c. 1 dal testo consolidato Normattiva (vigente dal 7-8-2026); artt. 10-11 come già archiviati. sha256Originale è del PDF della Gazzetta Ufficiale."
   },
   {
     "id": "l662-1996",
@@ -180,6 +180,34 @@
     "sha256Originale": null,
     "consultatoIl": "2026-12-14",
     "note": "Sostituisce DPR 633/72 (artt. 7-ter->17, 7-septies->22, 21->72) e DL 331/93 art. 50->101 dal 1/1/2027 (art. 171). Testo estratto dalla Gazzetta Ufficiale n. 24 del 30-1-2026"
+  },
+  {
+    "id": "dlgs117-2026",
+    "ente": "Presidenza del Consiglio dei Ministri",
+    "titolo": "D.Lgs. 19 giugno 2026, n. 117 — Testo unico imposte sui redditi, artt. 76, 77, 232-243, 304, 377 e allegato D (dal 1 gennaio 2027)",
+    "tipo": "decreto",
+    "url": "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.legislativo:2026-06-19;117",
+    "urlDownload": "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.legislativo:2026-06-19;117",
+    "formato": "html",
+    "selettoreContenuto": "body",
+    "file": "testi/dlgs117-2026.txt",
+    "sha256Originale": null,
+    "consultatoIl": "2026-12-29",
+    "note": "Regime forfetario: sostituisce L. 190/2014 art. 1 commi 54-89 dal 1/1/2027 (art. 377). Testo estratto dalla Gazzetta Ufficiale n. 152 del 3-7-2026"
+  },
+  {
+    "id": "dlgs123-2025",
+    "ente": "Presidenza del Consiglio dei Ministri",
+    "titolo": "D.Lgs. 1 agosto 2025, n. 123 — Testo unico registro e altri tributi indiretti, estratti artt. 152, 168, 205 e tariffa art. 9 (bollo, imposta sulle cripto-attività)",
+    "tipo": "decreto-legislativo",
+    "url": "https://www.gazzettaufficiale.it/eli/gu/2025/08/12/186/so/29/sg/pdf",
+    "urlDownload": "https://www.gazzettaufficiale.it/eli/gu/2025/08/12/186/so/29/sg/pdf",
+    "formato": "pdf",
+    "selettoreContenuto": null,
+    "file": "testi/dlgs123-2025.txt",
+    "sha256Originale": "297411f206f93844c8959dbaedd8e28ce10f19d4eda79d3ccc628b32543b8846",
+    "consultatoIl": "2026-12-29",
+    "note": "Si applica dal 1/1/2027 (art. 205, DL 200/2025 art. 4 c. 5). Sostituisce DPR 642/72, DL 34/2019 art. 12-novies e DL 201/2011 art. 19 per gli importi citati."
   },
   {
     "id": "dl124-2019",

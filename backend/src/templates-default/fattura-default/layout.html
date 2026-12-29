@@ -43,9 +43,9 @@
   </table>
   <div class="doc-gap-lg"></div>
 
-  <p class="legal-note">Operazione senza applicazione dell'IVA ai sensi dell'art.1, comma 58, Legge 190/2014, regime forfetario; operazione senza applicazione della ritenuta alla fonte a titolo di acconto ai sensi dell'art.1, comma 67, Legge 190/2014.</p>
+  <p class="legal-note">{{#if dicitureTestoUnico}}{{#if causaliIvaEstere}}{{#each causaliIvaEstere}}{{this}} {{/each}}{{else}}Operazione senza applicazione dell'IVA ai sensi dell'art. 234, comma 1, lett. a), D.Lgs. 19 giugno 2026, n. 117. {{/if}}Compenso non soggetto a ritenuta d'acconto ai sensi dell'art. 235, comma 4, D.Lgs. 19 giugno 2026, n. 117: il reddito cui le somme afferiscono risulta soggetto a imposta sostitutiva.{{else}}Operazione senza applicazione dell'IVA ai sensi dell'art.1, comma 58, Legge 190/2014, regime forfetario; operazione senza applicazione della ritenuta alla fonte a titolo di acconto ai sensi dell'art.1, comma 67, Legge 190/2014.{{/if}}</p>
   {{#if bolloApplicabile}}
-    <p class="legal-note">Imposta di bollo assolta in modo virtuale ai sensi dell'articolo 15 del d.p.r. 642/1972 e del DM 17/06/2014.</p>
+    <p class="legal-note">{{#if dicitureTestoUnico}}Imposta di bollo assolta ai sensi dell'art. 6, comma 2, del DM 17 giugno 2014.{{else}}Imposta di bollo assolta in modo virtuale ai sensi dell'articolo 15 del d.p.r. 642/1972 e del DM 17/06/2014.{{/if}}</p>
   {{/if}}
   {{#if pagamentoBtc}}
     <p class="legal-note">{{causaleBtc}}</p>

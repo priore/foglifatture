@@ -177,3 +177,20 @@ test('CSV della banca: preselezione solo con importo uguale al residuo, mai la s
     assert.equal(tre(p), p.candidati.length - 1, 'la fattura già coperta resta selezionabile, in fondo');
   }
 });
+
+test('metodo dell\'incasso: proposto dalla fattura, corretto a mano, riportato nell\'export, validato dal server', () => conOriginale(3, async ({ originale, scrivi }) => {
+  await scrivi({ ...originale, pagamento: { ...originale.pagamento, modalita: 'MP02' }, pagamenti: [] });
+  const rotta = `/api/invoice/${ANNO}/3/${CLI.it}/pagamenti`;
+  const r = await conferma(3, CLI.it, 10);
+  assert.equal(r.corpo.fattura.pagamenti[0].metodo, 'MP02');
+  const righe = async () => (await amb.api('GET', `${F}/export-commercialista?anno=${ANNO}`)).testo.split('\n')
+    .filter((riga) => riga.includes(`,${ANNO}-04-01,`)).map((riga) => riga.split(',')[8]);
+  assert.ok((await righe()).includes('assegno'));
+  assert.equal((await amb.api('PATCH', `${rotta}/0`, { metodo: 'MP01' })).corpo.pagamenti[0].metodo, 'MP01');
+  assert.ok((await righe()).includes('contanti'));
+  for (const metodo of ['BTC', 'MP99', 'toString', 5]) assert.equal((await amb.api('PATCH', `${rotta}/0`, { metodo })).stato, 400);
+  assert.equal((await amb.api('PATCH', `${rotta}/7`, { metodo: 'MP01' })).stato, 400);
+  const tolto = await amb.api('PATCH', `${rotta}/0`, { metodo: '' });
+  assert.equal('metodo' in tolto.corpo.pagamenti[0], false);
+  assert.ok((await righe()).every((m) => m === 'bonifico'));
+}));

@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { validaConfigCripto } from './configService.js';
+import keytar from 'keytar';
+import { validaConfigCripto, saveConfig, getConfig } from './configService.js';
+import { consensoAiValido, VERSIONE_CONSENSO_AI } from '../lib/informativaAi.js';
 
 test('config cripto: valori validi e assenti accettati', () => {
   validaConfigCripto({});
@@ -114,5 +116,63 @@ test('salvataggio: il percorso archivio SDI scelto altrove non viene sostituito 
     delete globalThis.__percorsoSdiPredefinito;
     setDataDir(null);
     await rm(base, { recursive: true, force: true });
+  }
+});
+
+// --- consenso AI: la versione si registra solo sul gesto di consenso ---
+
+test('consenso AI: cambia solo col suo gesto; il salvataggio completo non lo convalida né lo annulla', async () => {
+  keytar.getPassword = async () => null;
+  keytar.setPassword = async () => {};
+  keytar.deletePassword = async () => true;
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'consenso-'));
+  setDataDir(dir);
+  try {
+    // Come una versione precedente: il flag c'è, la versione del testo no.
+    await writeFile(path.join(dir, 'config.json'), JSON.stringify({ ai: { autorizzaDatiFiscali: true } }));
+    assert.equal(consensoAiValido(await getConfig()), false);
+    const copiaVecchia = await getConfig();
+    await saveConfig(copiaVecchia); // «Salva» delle impostazioni: flag riportato com'era
+    assert.equal(consensoAiValido(await getConfig()), false);
+    await saveConfig({ ai: { autorizzaDatiFiscali: true } });
+    assert.equal(consensoAiValido(await getConfig()), true);
+    assert.equal((await getConfig()).ai.versioneConsenso, VERSIONE_CONSENSO_AI); // gesto col solo flag: la versione c'è
+    await saveConfig({ ...copiaVecchia, ai: { autorizzaDatiFiscali: false } }); // copia letta prima del consenso
+    assert.equal(consensoAiValido(await getConfig()), true);
+    await saveConfig({ ai: { autorizzaDatiFiscali: false } });
+    assert.equal((await getConfig()).ai.versioneConsenso, '');
+  } finally {
+    setDataDir(null);
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('consenso AI: un patch misto o con la versione del chiamante salva il resto, non il consenso', async () => {
+  keytar.getPassword = async () => null;
+  keytar.setPassword = async () => {};
+  keytar.deletePassword = async () => true;
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'consenso-misto-'));
+  setDataDir(dir);
+  try {
+    const misti = [
+      [{ ai: { autorizzaDatiFiscali: true }, reminder: { abilitato: true } }, true],
+      [{ ai: { autorizzaDatiFiscali: true, versioneConsenso: VERSIONE_CONSENSO_AI }, reminder: { abilitato: false } }, false],
+      [{ ai: { versioneConsenso: VERSIONE_CONSENSO_AI }, reminder: { abilitato: true } }, true],
+    ];
+    for (const [patch, promemoria] of misti) {
+      await saveConfig(patch);
+      const { ai, reminder } = await getConfig();
+      assert.deepEqual([ai.autorizzaDatiFiscali, ai.versioneConsenso], [false, '']);
+      assert.equal(reminder.abilitato, promemoria);
+    }
+    // E un consenso già dato resta: né spento né riscritto.
+    await saveConfig({ ai: { autorizzaDatiFiscali: true } });
+    await saveConfig({ ai: { autorizzaDatiFiscali: false, versioneConsenso: 'altra' }, reminder: { abilitato: false } });
+    const { ai, reminder } = await getConfig();
+    assert.deepEqual([ai.autorizzaDatiFiscali, ai.versioneConsenso], [true, VERSIONE_CONSENSO_AI]);
+    assert.equal(reminder.abilitato, false);
+  } finally {
+    setDataDir(null);
+    await rm(dir, { recursive: true, force: true });
   }
 });

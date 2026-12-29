@@ -1,9 +1,8 @@
 <script setup>
 // Situazione F24 dell'anno scelto: versamenti stimati, bollo, crediti compensabili e prospetto della dichiarazione.
 // La pagina che la monta chiama `ricarica()` quando cambia i versamenti.
-import { ref, onMounted, watch } from 'vue';
+import { ref, computed, onMounted, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { annoSelezionato } from '../composables/useAnnoSelezionato.js';
 import { chiediConferma, chiediScelta } from '../composables/useConferma.js';
 import { formattaEuro } from '../composables/useFormati.js';
 import SelectField from './common/SelectField.vue';
@@ -13,6 +12,7 @@ import ProspettoDichiarazione from './ProspettoDichiarazione.vue';
 import { soloUltima } from '../composables/useSoloUltima.js';
 import { api } from '../services/api.js';
 
+const props = defineProps({ anno: { type: Number, required: true } });
 const router = useRouter();
 function vaiARegole() { router.push({ path: '/impostazioni', query: { passo: 'Regole fiscali' } }); }
 function formattaData(valore) {
@@ -24,9 +24,11 @@ const prospettoDichiarazione = ref(null);
 const erroreProspetto = ref('');
 // Conferma «Ho verificato gli importi» per scadenza: abilita il download del PDF F24 (solo UI).
 const f24Verificati = ref({});
-function scaricaF24(indice) {
-  window.open(api.urlF24Pdf(annoSelezionato.value, indice), '_blank');
+function scaricaF24(indice, conMaggiorazione) {
+  window.open(api.urlF24Pdf(props.anno, indice, conMaggiorazione), '_blank');
 }
+const SENZA_MAGGIORAZIONE = 'Questa scadenza non prevede maggiorazione';
+const haMaggiorazione = (sc) => Math.abs(sc.totaleConMaggiorazione - sc.totale) >= 0.01;
 const rateSaldoSelezionato = ref(1);
 const salvatoreRate = ref(false);
 const erroreRate = ref('');
@@ -48,7 +50,7 @@ async function caricaProspettoDichiarazione() {
   erroreProspetto.value = '';
   const attuale = richiestaProspetto();
   try {
-    const r = await api.prospettoDichiarazione(annoSelezionato.value);
+    const r = await api.prospettoDichiarazione(props.anno);
     if (attuale()) prospettoDichiarazione.value = r;
   } catch (e) { if (attuale()) erroreProspetto.value = e.message; }
 }
@@ -60,7 +62,7 @@ async function caricaVersamentiStimati() {
   f24Verificati.value = {};
   erroreStime.value = '';
   try {
-    const r = await api.versamentiStimati(annoSelezionato.value);
+    const r = await api.versamentiStimati(props.anno);
     if (!attuale()) return; // superata da una richiesta più recente
     versamentiStimati.value = r;
     f24Verificati.value = {};
@@ -91,14 +93,58 @@ async function cambiaRateSaldo(n) {
 
 async function caricaBolloTrimestrale() {
   const attuale = richiestaBollo();
-  bolloTrimestrale.value = null;
   erroreBollo.value = '';
   try {
-    const r = await api.bolloTrimestrale(annoSelezionato.value);
+    const r = await api.bolloTrimestrale(props.anno);
     if (attuale()) bolloTrimestrale.value = r;
   } catch (err) {
     if (attuale()) erroreBollo.value = err.message;
   }
+}
+
+const NOMI_TRIM = ['', 'I', 'II', 'III', 'IV'];
+// Trimestri raggruppati per data di versamento; in cima il IV trimestre dell'anno prima finché non scade.
+const scadenzeDelBollo = computed(() => {
+  const b = bolloTrimestrale.value;
+  const gruppi = new Map();
+  for (const q of [...(b?.arretrati ?? []), ...(b?.trimestri ?? [])]) {
+    const chiave = `${q.anno}-${q.scadenzaTrimestre}`;
+    if (!gruppi.has(chiave)) gruppi.set(chiave, { chiave, anno: q.anno, trimestre: q.scadenzaTrimestre, data: q.data, quote: [] });
+    gruppi.get(chiave).quote.push(q);
+  }
+  return [...gruppi.values()].map((g) => ({ ...g, daVersare: g.quote.reduce((tot, q) => tot + q.residuo, 0) }));
+});
+const conRinvio = computed(() => scadenzeDelBollo.value.some((g) => g.quote.some((q) => q.scadenzaTrimestre !== q.trimestre)));
+
+function statoQuota(q) {
+  if (!q.pagatoIl) return 'Da versare';
+  const pagato = `Pagato: ${formattaEuro(q.pagato)}, segnato il ${formattaData(q.pagatoIl)}`;
+  return q.residuo > 0 ? `${pagato}. Restano da versare ${formattaEuro(q.residuo)}` : pagato;
+}
+
+const salvandoBollo = ref(false);
+const erroreSegnaBollo = ref('');
+async function cambiaPagato(azione) {
+  salvandoBollo.value = true;
+  erroreSegnaBollo.value = '';
+  try {
+    await azione();
+  } catch (err) {
+    erroreSegnaBollo.value = err.message;
+  }
+  await caricaBolloTrimestrale();
+  salvandoBollo.value = false;
+}
+async function segnaPagato(q) {
+  if (!(await chiediConferma(`Segnare come pagato il bollo del ${NOMI_TRIM[q.trimestre]} trimestre ${q.anno} (${formattaEuro(q.residuo)})? L'app non paga nulla: tiene solo il conto.`, { titolo: 'Segna come pagato', ok: 'Segna pagato' }))) return;
+  await cambiaPagato(() => api.segnaBolloPagato(q.anno, q.trimestre, q.importo));
+}
+async function annullaPagato(q) {
+  if (!(await chiediConferma(`Il bollo del ${NOMI_TRIM[q.trimestre]} trimestre ${q.anno} torna tutto da versare.`, { titolo: 'Annullare il pagamento segnato?', ok: 'Annulla pagato' }))) return;
+  await cambiaPagato(() => api.annullaBolloPagato(q.anno, q.trimestre));
+}
+function scaricaF24Bollo(g) {
+  window.open(api.urlBolloF24Pdf(g.anno, g.trimestre), '_blank');
 }
 
 async function caricaCreditiResidui() {
@@ -143,12 +189,12 @@ const suggerimentoInCorso = ref(false);
 async function suggerisciOrdineCrediti(consenso = {}) {
   erroreCrediti.value = '';
   suggerimentoInCorso.value = true;
-  const anno = annoSelezionato.value;
+  const anno = props.anno;
   try {
     const r = await api.suggerisciOrdineCrediti({ anno, ...consenso });
-    if (anno === annoSelezionato.value) suggerimentoCrediti.value = r.suggerimento;
+    if (anno === props.anno) suggerimentoCrediti.value = r.suggerimento;
   } catch (err) {
-    if (anno !== annoSelezionato.value) return; // anno cambiato: niente errore né richiesta di consenso
+    if (anno !== props.anno) return; // anno cambiato: niente errore né richiesta di consenso
     if (err.codice === 'AUTORIZZAZIONE_RICHIESTA') return chiediConsensoAi();
     erroreCrediti.value = err.message;
   } finally {
@@ -157,7 +203,7 @@ async function suggerisciOrdineCrediti(consenso = {}) {
 }
 
 async function chiediConsensoAi() {
-  const scelta = await chiediScelta('Il suggerimento invia all\'AI importi e codici tributo dei tuoi crediti e delle prossime scadenze F24.', { titolo: 'Inviare i dati all\'AI?', ok: 'Sì, questa volta', alternativa: 'Sì, sempre' });
+  const scelta = await chiediScelta('Il suggerimento invia all\'AI importi e codici tributo dei tuoi crediti e delle prossime scadenze F24. «Sì, sempre» vale anche per l\'assistente AI (che invia anche le fatture con il nome del cliente) e per la lettura dei file Bitcoin, e si può revocare in Impostazioni → AI.', { titolo: 'Inviare i dati all\'AI?', ok: 'Sì, questa volta', alternativa: 'Sì, sempre' });
   if (scelta === 'ok') await suggerisciOrdineCrediti({ conferma: true });
   else if (scelta === 'alternativa') await suggerisciOrdineCrediti({ conferma: true, ricorda: true });
 }
@@ -184,7 +230,7 @@ function ricarica() {
 }
 onMounted(ricarica);
 // Il suggerimento AI vale per le scadenze dell'anno in cui è stato chiesto.
-watch(annoSelezionato, () => { suggerimentoCrediti.value = ''; ricarica(); });
+watch(() => props.anno, () => { suggerimentoCrediti.value = ''; bolloTrimestrale.value = null; erroreSegnaBollo.value = ''; ricarica(); });
 defineExpose({ ricarica });
 </script>
 
@@ -245,7 +291,7 @@ defineExpose({ ricarica });
                   </span>
                   <span v-if="sc.isNovembre" class="f24-tl-badge f24-badge-nov">II acconto</span>
                   <span class="f24-tl-totale">{{ formattaEuro(sc.totale) }}</span>
-                  <span v-if="Math.abs(sc.totaleConMaggiorazione - sc.totale) >= 0.01" class="f24-tl-magg">
+                  <span v-if="haMaggiorazione(sc)" class="f24-tl-magg">
                     +0,40% {{ formattaEuro(sc.totaleConMaggiorazione) }}
                   </span>
                   <span class="f24-tl-caret" aria-hidden="true">▶</span>
@@ -277,7 +323,7 @@ defineExpose({ ricarica });
                           <td colspan="3" class="forte">Totale</td>
                           <td class="num totale">{{ formattaEuro(sc.totale) }}</td>
                         </tr>
-                        <tr v-if="Math.abs(sc.totaleConMaggiorazione - sc.totale) >= 0.01" class="f24-magg-row">
+                        <tr v-if="haMaggiorazione(sc)" class="f24-magg-row">
                           <td colspan="3">Con maggiorazione +0,40%</td>
                           <td class="num">{{ formattaEuro(sc.totaleConMaggiorazione) }}</td>
                         </tr>
@@ -288,13 +334,24 @@ defineExpose({ ricarica });
                     <input :id="`f24-verificato-${scIdx}`" v-model="f24Verificati[scIdx]" type="checkbox" class="checkbox-app" />
                     <label :for="`f24-verificato-${scIdx}`">Ho verificato gli importi</label>
                   </div>
-                  <button
-                    type="button" class="btn btn-blue f24-dl-btn" :disabled="!f24Verificati[scIdx]"
-                    :title="f24Verificati[scIdx] ? '' : 'Spunta «Ho verificato gli importi» per scaricare il modello'"
-                    @click="scaricaF24(scIdx)"
-                  >
-                    Scarica F24 (precompilato)
-                  </button>
+                  <div class="gruppo-pulsanti f24-scarica">
+                    <button
+                      type="button" class="btn btn-blue f24-dl-btn" :disabled="!f24Verificati[scIdx]"
+                      :title="f24Verificati[scIdx] ? '' : 'Spunta «Ho verificato gli importi» per scaricare il modello'"
+                      @click="scaricaF24(scIdx)"
+                    >
+                      Scarica F24 (precompilato)
+                    </button>
+                    <button
+                      type="button" class="btn btn-blue f24-dl-btn" :disabled="!haMaggiorazione(sc) || !f24Verificati[scIdx]"
+                      :title="!haMaggiorazione(sc) ? SENZA_MAGGIORAZIONE : f24Verificati[scIdx] ? '' : 'Spunta «Ho verificato gli importi» per scaricare il modello'"
+                      :aria-describedby="haMaggiorazione(sc) ? undefined : `f24-senza-magg-${scIdx}`"
+                      @click="scaricaF24(scIdx, true)"
+                    >
+                      Scarica F24 con maggiorazione
+                    </button>
+                  </div>
+                  <p v-if="!haMaggiorazione(sc)" :id="`f24-senza-magg-${scIdx}`" class="riga-descrizione">{{ SENZA_MAGGIORAZIONE }}.</p>
                 </div>
               </div>
             </div>
@@ -333,18 +390,36 @@ defineExpose({ ricarica });
         <p v-if="erroreBollo" class="avviso-riga avviso-warn" role="alert">{{ erroreBollo }}</p>
         <div v-else-if="!bolloTrimestrale" class="note-legal">Caricamento…</div>
         <template v-else>
-          <div v-if="!bolloTrimestrale.scadenze?.length" class="note-legal">Nessun bollo da versare nell'anno {{ annoSelezionato }}.</div>
+          <p v-if="erroreSegnaBollo" class="avviso-riga avviso-warn" role="alert">{{ erroreSegnaBollo }}</p>
+          <div v-if="!scadenzeDelBollo.length" class="note-legal">Nessun bollo da versare nell'anno {{ anno }}.</div>
           <template v-else>
-            <div v-for="sc in bolloTrimestrale.scadenze" :key="sc.trimestre" class="bollo-scadenza">
-              <div class="titolo-scadenza titolo-blocco">{{ formattaData(sc.data) }} — {{ sc.righe[0]?.descrizione }}</div>
+            <div v-for="g in scadenzeDelBollo" :key="g.chiave" class="bollo-scadenza">
+              <div class="titolo-scadenza titolo-blocco">Scadenza {{ formattaData(g.data) }}</div>
+              <div v-for="q in g.quote" :key="q.trimestre" class="bollo-quota">
+                <div class="bollo-riga">
+                  <span class="forte">{{ NOMI_TRIM[q.trimestre] }} trim. {{ q.anno }}</span>
+                  <span class="bollo-importo">{{ formattaEuro(q.importo) }}</span>
+                  <span class="badge-fonte">cod. {{ q.codice }}</span>
+                </div>
+                <p class="riga-descrizione">{{ statoQuota(q) }}</p>
+                <div class="gruppo-pulsanti">
+                  <button type="button" class="btn btn-ok" :disabled="salvandoBollo || !(q.residuo > 0)"
+                    :title="q.residuo > 0 ? '' : 'Niente da segnare: il trimestre risulta già pagato'"
+                    :aria-label="`Segna come pagato il ${NOMI_TRIM[q.trimestre]} trimestre ${q.anno}`"
+                    @click="segnaPagato(q)">Segna come pagato</button>
+                  <button type="button" class="btn btn-warn" :disabled="salvandoBollo || !q.pagatoIl"
+                    :title="q.pagatoIl ? '' : 'Si attiva dopo aver segnato il trimestre come pagato'"
+                    :aria-label="`Annulla il pagamento del ${NOMI_TRIM[q.trimestre]} trimestre ${q.anno}`"
+                    @click="annullaPagato(q)">Annulla pagato</button>
+                </div>
+              </div>
               <div class="bollo-riga">
-                <span class="bollo-importo">{{ formattaEuro(sc.importo) }}</span>
-                <span class="badge-fonte">cod. {{ sc.righe[0]?.codice }}</span>
-                <a :href="api.urlBolloF24Pdf(annoSelezionato, sc.trimestre)" target="_blank" class="btn btn-blue">F24</a>
+                <button type="button" class="btn btn-blue" :disabled="!(g.daVersare > 0)" @click="scaricaF24Bollo(g)">Scarica F24</button>
+                <span class="riga-descrizione">{{ g.daVersare > 0 ? `Da versare: ${formattaEuro(g.daVersare)}` : 'Tutto pagato: nessun F24 da scaricare.' }}</span>
               </div>
             </div>
-            <p v-if="bolloTrimestrale.scadenze.some(s => s.righe[0]?.descrizione?.includes('rinvio'))" class="note-legal stacco-breve">
-              ⓘ Importi sotto 5.000 € rinviati al trimestre successivo (guida AdE bollo FE, giugno 2026).
+            <p v-if="conRinvio" class="note-legal stacco-breve">
+              ⓘ Importi sotto 5.000 € rinviati alla scadenza successiva, ognuno col suo codice tributo (guida AdE bollo FE, giugno 2026).
             </p>
           </template>
           <p class="nota-piede">{{ bolloTrimestrale.nota }}</p>
@@ -360,7 +435,7 @@ defineExpose({ ricarica });
       <div class="card-body">
         <p class="note-legal sotto-md">
           Crediti fiscali da usare in compensazione nell'F24 (es. imposta sostitutiva pagata in eccesso).
-          La compensazione si applica al momento di creare l'F24 — non modifica la stima.
+          I crediti non modificano la stima né gli F24 creati dall'app: vanno riportati a mano nel modello, da presentare con i servizi telematici dell'Agenzia.
         </p>
 
         <p v-if="erroreCrediti && !mostraFormCredito" class="note-legal errore sotto-sm">{{ erroreCrediti }}</p>
@@ -421,7 +496,7 @@ defineExpose({ ricarica });
             <span v-for="a in prospettoDichiarazione.avvisi" :key="a" class="riga-avviso" :class="{ 'da-controllare': a.startsWith('(*)') }">{{ a.startsWith('(*)') ? '' : '⚠ ' }}{{ a }}</span>
           </p>
           <div class="azioni-fine">
-            <a class="btn btn-blue" :href="api.urlProspettoDichiarazionePdf(annoSelezionato)" target="_blank" rel="noopener">Scarica PDF quadro LM</a>
+            <a class="btn btn-blue" :href="api.urlProspettoDichiarazionePdf(anno)" target="_blank" rel="noopener">Scarica PDF quadro LM</a>
           </div>
           <p class="nota-piede">
             Clicca una casella per copiarne il valore. Importi in euro interi come da modello; le caselle evidenziate con (*) vanno controllate e compilate a mano.
@@ -547,7 +622,8 @@ defineExpose({ ricarica });
 .f24-table tfoot td { padding-top: 7px; border-top: 2px solid var(--line); }
 .f24-magg-row td { font-size: var(--font-size-xs); color: var(--ink-faint); }
 
-.f24-dl-btn { margin-top: var(--gap-md); font-size: var(--font-size-xs); }
+.f24-scarica { margin-top: var(--gap-md); }
+.f24-dl-btn { font-size: var(--font-size-xs); padding-inline: var(--gap-sm); } /* l'etichetta più lunga sta su una riga nella colonna del gruppo */
 .f24-dl-btn:disabled { opacity: .5; cursor: not-allowed; }
 .f24-conferma { display: flex; align-items: center; gap: var(--gap-sm); margin-top: var(--gap-md); font-size: var(--font-size-base); }
 
@@ -560,7 +636,9 @@ defineExpose({ ricarica });
 .riga-avviso { display: block; }
 .riga-avviso.da-controllare { color: var(--warn); font-weight: 600; }
 .bollo-scadenza { margin-bottom: var(--gap-xl); }
-.bollo-riga { display: flex; align-items: center; gap: var(--gap-lg); }
+.bollo-quota { margin-bottom: var(--gap-lg); }
+.bollo-quota .gruppo-pulsanti { margin-top: var(--gap-sm); }
+.bollo-riga { display: flex; align-items: center; gap: var(--gap-lg); flex-wrap: wrap; }
 .bollo-importo { font-size: var(--font-size-importo); font-weight: 700; }
 .note-legal.stacco, .nota-piede.stacco { margin-top: var(--gap-lg); }
 .note-legal.stacco-breve { margin-top: var(--gap-xsm); }

@@ -39,3 +39,22 @@ test('«?»: il termine tecnico resta nell\'aiuto e si apre al tocco', async () 
   await page.getByRole('tooltip').filter({ hasText: 'coefficiente di redditività' }).waitFor({ state: 'hidden' });
   ui.verificaNessunErrore();
 });
+
+test('soglia annua: con le regole dell\'anno il campo è disabilitato, spiega il motivo e non tocca il valore salvato', async () => {
+  const conRegole = await avviaUi({ extra: ['regoleFiscali'] });
+  try {
+    const { page, amb } = conRegole;
+    const config = (await amb.api('GET', '/api/config')).corpo;
+    await amb.api('PUT', '/api/config', { ...config, forfettario: { ...config.forfettario, sogliaAnnua: 60000 } });
+    await conRegole.vai('/impostazioni?passo=Fornitore&sub=Fiscale');
+    const campo = page.getByLabel('Soglia fatturato annuo (€)');
+    await page.locator('#soglia-annua-nota').waitFor();
+    assert.equal(await campo.isDisabled(), true);
+    assert.equal(await campo.inputValue(), '85000');
+    assert.match(await page.locator('#soglia-annua-nota').innerText(), /regole fiscali.*Limite personale di sicurezza/s);
+    await page.getByRole('button', { name: 'Salva', exact: true }).click();
+    await page.waitForTimeout(500);
+    assert.equal((await amb.api('GET', '/api/config')).corpo.forfettario.sogliaAnnua, 60000);
+    conRegole.verificaNessunErrore();
+  } finally { await conRegole.chiudi(); }
+});

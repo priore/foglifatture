@@ -4,12 +4,14 @@ import { getConfig } from '../services/configService.js';
 import { getTimesheet, calcolaRiepilogo } from '../services/timesheetService.js';
 import { calcolaCompenso, calcolaBollo, getInvoice, saveInvoice, prossimoNumeroFattura, prossimoNumeroInSequenza, prossimoProgressivoInvio, verificaIntegritaNumerazione, verificaSequenzaPerEmissione, listMesiFatturati, elencoDocumentiRicerca, impostaScadenzaPagamento, arricchisciStatoPagamento } from '../services/invoiceService.js';
 import { registraNumero } from '../services/numerazioneService.js';
-import { previsioneSoglia, tutteLeFattureRisolte, ricaviAnnoCassa } from '../services/forfettarioService.js';
+import { previsioneSoglia, sogliaAnnuaVigente, tutteLeFattureRisolte, ricaviAnnoCassa } from '../services/forfettarioService.js';
 import { regoleAnno } from '../services/regoleFiscaliService.js';
 import { generaXmlFatturaPA, generaNomeFileXml } from '../services/fatturaPaXmlGenerator.js';
 import { validaDatiFatturaPA, campiMancantiFatturaPA, eUfficioPA, ERRORE_CLIENTE_PA } from '../services/fatturaPaXmlValidator.js';
 import { costruisciPagamento, normalizzaRate } from '../lib/pagamento.js';
-import { trattamentoCliente } from '../services/clienteEsteroService.js';
+import { impostaMetodoPagamento } from '../services/pagamentiFattureService.js';
+import { trattamentoEsteroAllaData, paeseDi } from '../services/clienteEsteroService.js';
+import { eDataIso } from '../lib/diciture.js';
 import { inviaFatturaViaPec } from '../services/pecService.js';
 import { emettiNotaCredito, fatturaDaNotaCredito } from '../services/notaCreditoService.js';
 import { listaRicevutePerFattura, statoSdiFattura } from '../services/sdiRicevuteService.js';
@@ -43,11 +45,11 @@ function clienteNonTrovato(res) {
 
 // Calcola (senza salvare) la fattura pro-forma di un mese a partire dal timesheet.
 async function calcolaPrevisione(config, annoFattura, imponibile) {
-  let sogliaAnnua = config.forfettario.sogliaAnnua ?? 85000;
+  let sogliaAnnua = sogliaAnnuaVigente(null, config);
   let sogliaUscitaImmediata = 100000;
   try {
     const regole = await regoleAnno(annoFattura);
-    sogliaAnnua = regole.forfettario.sogliaAnnua ?? sogliaAnnua;
+    sogliaAnnua = sogliaAnnuaVigente(regole, config);
     sogliaUscitaImmediata = regole.forfettario.sogliaUscitaImmediata ?? sogliaUscitaImmediata;
   } catch { /* usa fallback */ }
   try {
@@ -72,6 +74,13 @@ async function aliquotaRivalsa(config, cliente, anno) {
   return regole?.inpsGestioneSeparata?.rivalsaAliquota ?? 4;
 }
 
+// Data proposta per la fattura del mese, se non ne viene indicata una.
+const dataFatturaDefault = (anno, mese) => `${anno}-${String(mese).padStart(2, '0')}-28`;
+
+// Per i download: se l'esito non si può leggere (archivio SDI assente o illeggibile) si controlla tutto, senza fallire.
+const accettataDalloSdi = (documento, config) => statoSdiFattura(documento, config)
+  .then(({ stato }) => stato === 'accettata', () => false);
+
 invoiceRoutes.get('/:anno/:mese/:clienteId/anteprima', async (req, res) => {
   const { anno, mese, clienteId } = req.params;
   const config = await getConfig();
@@ -87,7 +96,11 @@ invoiceRoutes.get('/:anno/:mese/:clienteId/anteprima', async (req, res) => {
     rivalsaAliquota: await aliquotaRivalsa(config, cliente, anno),
   });
   const previsione = await calcolaPrevisione(config, Number(anno), compenso.imponibile);
-  res.json({ anno: Number(anno), mese: Number(mese), totaleOre: riepilogo.totaleOreDecimale, ...compenso, previsione });
+  // `?data=`: la data scritta nel modulo, da cui dipendono le diciture estere.
+  const data = /^\d{4}-\d{2}-\d{2}$/.test(req.query.data ?? '') ? req.query.data : dataFatturaDefault(anno, mese);
+  const regole = await regoleAnno(Number(anno)).catch(() => null);
+  const trattamentoEstero = trattamentoEsteroAllaData(cliente, regole, data);
+  res.json({ anno: Number(anno), mese: Number(mese), totaleOre: riepilogo.totaleOreDecimale, ...compenso, previsione, data, trattamentoEstero });
 });
 
 // Calcola (senza salvare) bollo/netto per una fattura manuale a importo libero, senza timesheet.
@@ -125,6 +138,16 @@ invoiceRoutes.patch('/:anno/:mese/:clienteId/scadenza-pagamento', async (req, re
     res.json(arricchisciStatoPagamento(invoice));
   } catch (err) {
     res.status(404).json({ errore: err.message });
+  }
+});
+
+// Metodo di un incasso già registrato (`indice` nell'elenco pagamenti); vuoto lo toglie.
+invoiceRoutes.patch('/:anno/:mese/:clienteId/pagamenti/:indice', async (req, res) => {
+  const { anno, mese, clienteId, indice } = req.params;
+  try {
+    res.json(await impostaMetodoPagamento(Number(anno), Number(mese), clienteId, Number(indice), req.body.metodo));
+  } catch (err) {
+    res.status(400).json({ errore: err.message });
   }
 });
 
@@ -206,7 +229,7 @@ invoiceRoutes.post('/:anno/:mese/:clienteId/genera', inCoda(async (req, res) => 
     return res.status(409).json({ errore: integrita.errore });
   }
 
-  const data = req.body.data ?? `${anno}-${String(mese).padStart(2, '0')}-28`;
+  const data = req.body.data ?? dataFatturaDefault(anno, mese);
   const descrizione = req.body.descrizione ?? descrizioneDefault;
 
   // Rigenerare una fattura (es. dopo modifica ore/importo) non deve perdere lo storico
@@ -239,7 +262,7 @@ invoiceRoutes.post('/:anno/:mese/:clienteId/genera', inCoda(async (req, res) => 
   if (!esistente && !req.body.confermaSoglia) {
     try {
       const annoFattura = Number(anno);
-      const sogliaAnnua = regole?.forfettario?.sogliaAnnua ?? config.forfettario.sogliaAnnua ?? 85000;
+      const sogliaAnnua = sogliaAnnuaVigente(regole, config);
       const sogliaUscitaImmediata = regole?.forfettario?.sogliaUscitaImmediata ?? 100000;
       const tutte = (await tutteLeFattureRisolte()).map(arricchisciStatoPagamento);
       const { ricaviCumulati: incassato } = await ricaviAnnoCassa(annoFattura, tutte);
@@ -308,12 +331,7 @@ invoiceRoutes.post('/:anno/:mese/:clienteId/genera', inCoda(async (req, res) => 
     })(),
     // Congelato alla generazione: Natura IVA, diciture e dati anagrafici per clienti esteri.
     // null = cliente IT o regole non disponibili: trattamento ordinario forfettario.
-    trattamentoEstero: regole ? (() => {
-      try {
-        const t = trattamentoCliente(cliente, regole, data);
-        return t.estero ? t : null;
-      } catch { return null; }
-    })() : null,
+    trattamentoEstero: trattamentoEsteroAllaData(cliente, regole, data),
   };
   // Numero proposto dall'app e preso nel frattempo da un altro dispositivo: ci si riallinea e si passa al successivo libero.
   const automatico = req.body.numero == null && !await getInvoice(Number(anno), Number(mese), clienteId);
@@ -343,7 +361,7 @@ invoiceRoutes.get('/:anno/:mese/:clienteId/dati-mancanti', async (req, res) => {
   const config = await getConfig();
   const cliente = risolviCliente(config, req.params.clienteId);
   if (!cliente) return clienteNonTrovato(res);
-  res.json({ clienteDenominazione: cliente.denominazione, clienteEstero: (cliente.paese ?? 'IT').toUpperCase() !== 'IT', mancanti: campiMancantiFatturaPA({ fornitore: config.fornitore, cliente }) });
+  res.json({ clienteDenominazione: cliente.denominazione, clienteEstero: paeseDi(cliente) !== 'IT', mancanti: campiMancantiFatturaPA({ fornitore: config.fornitore, cliente }) });
 });
 
 // Genera l'XML FatturaPA della fattura già salvata e lo restituisce come download.
@@ -357,7 +375,7 @@ invoiceRoutes.get('/:anno/:mese/:clienteId/xml', async (req, res) => {
   const invoice = await getInvoice(Number(anno), Number(mese), clienteId);
   if (!invoice) return res.status(404).json({ errore: 'Genera prima la fattura del mese' });
 
-  const validazione = validaDatiFatturaPA({ fornitore: config.fornitore, cliente, fattura: invoice });
+  const validazione = validaDatiFatturaPA({ fornitore: config.fornitore, cliente, fattura: invoice, accettata: await accettataDalloSdi(invoice, config) });
   if (!validazione.valido) {
     return res.status(422).json({ errore: 'Dati fattura non conformi a FatturaPA', dettagli: validazione.errori });
   }
@@ -445,15 +463,21 @@ invoiceRoutes.post('/:anno/:mese/:clienteId/nota-credito', async (req, res) => {
 });
 
 // Carica fattura + nota + cliente, validando i dati FatturaPA della nota. Risponde da sé in caso di errore.
-async function preparaNotaCredito(req, res) {
+async function preparaNotaCredito(req, res, { download = false } = {}) {
   const { anno, mese, clienteId } = req.params;
   const config = await getConfig();
   const cliente = risolviCliente(config, clienteId);
   if (!cliente) { clienteNonTrovato(res); return null; }
   const invoice = await getInvoice(Number(anno), Number(mese), clienteId);
   if (!invoice?.notaCredito) { res.status(404).json({ errore: 'Nessuna nota di credito per questa fattura' }); return null; }
-  const nota = fatturaDaNotaCredito(invoice);
-  const validazione = validaDatiFatturaPA({ fornitore: config.fornitore, cliente, fattura: nota });
+  let regole = null;
+  // Regole dell'anno della nota, che può essere successivo a quello della fattura stornata.
+  const dataNota = invoice.notaCredito.data;
+  try { regole = await regoleAnno(Number(eDataIso(dataNota) ? dataNota.slice(0, 4) : anno)); } catch { /* restano le diciture della fattura */ }
+  const nota = fatturaDaNotaCredito(invoice, regole, cliente);
+  // Solo per il download conta l'esito della nota (non della fattura stornata): l'invio controlla tutto.
+  const accettata = download && await accettataDalloSdi(invoice.notaCredito, config);
+  const validazione = validaDatiFatturaPA({ fornitore: config.fornitore, cliente, fattura: nota, accettata });
   if (!validazione.valido) {
     res.status(422).json({ errore: 'Dati nota di credito non conformi a FatturaPA', dettagli: validazione.errori });
     return null;
@@ -462,7 +486,7 @@ async function preparaNotaCredito(req, res) {
 }
 
 invoiceRoutes.get('/:anno/:mese/:clienteId/nota-credito/xml', async (req, res) => {
-  const p = await preparaNotaCredito(req, res);
+  const p = await preparaNotaCredito(req, res, { download: true });
   if (!p) return;
   const progressivoInvio = p.invoice.notaCredito.invii.at(-1)?.progressivoInvio ?? prossimoProgressivoInvio();
   const xml = generaXmlFatturaPA({ fornitore: p.config.fornitore, cliente: p.cliente, fattura: { ...p.nota, progressivoInvio } });

@@ -10,7 +10,7 @@ export const registro = shallowReactive({
   btcRegistroAzioni: null, // componente ({ anno, avvisi } → emette `cambiato`, espone `apri()` e `etichettaAvviso`) accanto ai pulsanti del registro Bitcoin
   btcControlloAnno: null, // componente ({ riepilogo, annoAperto, etichettaConferma } → emette `conferma(anni)` o `annulla`) mostrato prima di un import i cui movimenti cadono in un altro anno
   btcImportAzioni: null, // componente senza proprietà (emette `cambiato`) mostrato sopra le proposte dell'import Bitcoin
-  fatturaDuplica: null, // componente ({ fattura, anno, mese, clienteId, clienti } → emette `duplica({ anno, mese, clienteId, importo, descrizione })`) nella card «Fattura definitiva», solo con la fattura già emessa
+  fatturaDuplica: null, // componente ({ fattura, anno, mese, clienteId, clienti } → emette `duplica({ anno, mese, clienteId, importo, descrizione })`) nella card «Fattura definitiva», solo con la fattura già generata
   fatturaRate: null, // componente (v-model rate [{ scadenza, importo }] | null, { totale, dataFattura, generata, disabled }) nella card «Fattura definitiva»: le rate vanno nel corpo di «Genera»
   fattureSolleciti: null, // componente ({ fatture } → emette `cambiato`) sopra la tabella «Fatture da incassare»: crediti per cliente e testo di sollecito
   invioPosta: null, // async ({ pdfBlob, nomeFile, email, oggetto, corpo, contesto }) => { messaggio } | null: invio diretto del PDF al cliente; null = non applicabile, resta il compositore di sistema

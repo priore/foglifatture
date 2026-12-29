@@ -47,3 +47,19 @@ test('ZIP: durante l\'import cliente, file e pulsante restano bloccati', async (
   await page.unroute('**/api/import/zip');
   ui.verificaNessunErrore();
 });
+
+test('ZIP senza cartella archivio: un solo avviso col link, ricevute disattivate', async () => {
+  const { page } = ui;
+  const { sdi } = (await ui.amb.api('GET', '/api/config')).corpo;
+  await ui.amb.api('PUT', '/api/config', { sdi: { ...sdi, percorsoArchivio: '' } });
+  await ui.vai('/importa-storico?passo=1');
+  await page.reload();
+  const zip = creaZip([1, 2].map((n) => ({ nome: `IT01234567890_0000${n}_RC_001.xml`, contenuto: Buffer.from('<ns2:RicevutaConsegna/>') })));
+  await page.locator('input[type="file"][accept=".zip"]').setInputFiles({ name: 'r.zip', mimeType: 'application/zip', buffer: zip });
+  await page.locator('.avviso-archivio').waitFor();
+  assert.equal(await page.locator('.avviso-archivio').count(), 1);
+  assert.equal(await page.locator('.data-table tbody input[type="checkbox"]:disabled').count(), 2);
+  assert.match(await page.locator('.avviso-archivio a').getAttribute('href'), /impostazioni\?passo=PEC/);
+  await ui.amb.api('PUT', '/api/config', { sdi });
+  ui.verificaNessunErrore();
+});

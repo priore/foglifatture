@@ -41,3 +41,10 @@ const scadenza = ({ mese, giorno }) => `${giorno} ${MESI_BREVI[mese - 1]}`;
     <StepRegoleFiscali @confermata="carica" />
   </div>
 </template>
+
+<style scoped>
+.mini-stat-row { display: flex; gap: var(--gap-lg); flex-wrap: wrap; }
+.mini-stat { flex: 1; min-width: 8.75rem; background: var(--ground); border: var(--bordo-sottile) solid var(--line); border-radius: var(--radius-md); padding: var(--gap-sm) var(--gap-lg); display: flex; flex-direction: column; gap: var(--gap-2xs); }
+.mini-stat-label { font-size: var(--font-size-2xs); color: var(--muted); text-transform: uppercase; }
+.mini-stat-value { font-size: var(--font-size-md); font-weight: 700; color: var(--ink); }
+</style>

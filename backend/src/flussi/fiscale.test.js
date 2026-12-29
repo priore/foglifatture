@@ -3,7 +3,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { creaAmbiente } from './ambiente.js';
-import { popolaModello, ANNO } from './datiModello.js';
+import { popolaModello, ANNO, CLI } from './datiModello.js';
 
 let amb;
 before(async () => { amb = await creaAmbiente(); await popolaModello(amb); });
@@ -185,4 +185,22 @@ test('BTC movimento di un anno senza calcolo cripto: avviso che le cifre di quel
 test('BTC import imprevisto: senza file, controllo con wallet/avviso mancanti', async () => {
   assert.equal((await amb.api('POST', `${F}/btc/import/file`, new FormData())).stato, 400);
   assert.equal((await amb.api('POST', `${F}/btc/import/controlla`, {})).stato, 400, 'nessuna chiamata di rete senza avviso privacy accettato');
+});
+
+test('soglia annua: dashboard ed emissione usano la stessa, quella delle regole, anche se la config è diversa', async (t) => {
+  const config = (await amb.api('GET', '/api/config')).corpo;
+  t.after(() => amb.api('PUT', '/api/config', config));
+  const emetti = (importo) => amb.api('POST', `/api/invoice/${ANNO}/6/${CLI.ue}/genera`, { importo, descrizione: 'x', data: `${ANNO}-06-30` });
+  const salva = (sogliaAnnua) => amb.api('PUT', '/api/config', { ...config, forfettario: { ...config.forfettario, sogliaAnnua, limitePersonale: 0 } });
+
+  await salva(500000);
+  assert.equal((await get(`/dashboard?anno=${ANNO}`)).corpo.sogliaAnnua, 85000);
+  const oltre = await emetti(90000 - (await get(`/dashboard?anno=${ANNO}`)).corpo.ricaviCumulati);
+  assert.equal(oltre.stato, 409, oltre.testo);
+  assert.match(oltre.corpo.errore, /85\.000/);
+
+  await salva(1000);
+  assert.equal((await get(`/dashboard?anno=${ANNO}`)).corpo.sogliaAnnua, 85000);
+  const sotto = await emetti(100);
+  assert.equal(sotto.stato, 200, sotto.testo);
 });

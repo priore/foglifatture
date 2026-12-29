@@ -1,7 +1,7 @@
 // Recupero automatico via IMAP delle ricevute/notifiche del Sistema di Interscambio (SDI)
 // dalla stessa casella PEC usata per l'invio, con archiviazione locale e notifica desktop.
 //
-// IMPORTANTE: legge in sola lettura (nessun delete/move/flag) e tocca SOLO i messaggi
+// IMPORTANTE: nessun delete/move (l'unico flag è «letto» sulle ricevute elaborate) e tocca SOLO i messaggi
 // il cui mittente è il dominio ufficiale SDI (@pec.fatturapa.it) — ogni altra email nella
 // casella resta intoccata e non viene nemmeno scaricata nel dettaglio.
 import { ImapFlow } from 'imapflow';
@@ -28,8 +28,8 @@ const MITTENTE_SDI_DOMINIO = '@pec.fatturapa.it';
 let imapErroriConsecutivi = 0;
 const SOGLIA_IMAP_ERRORI = 3;
 const CHIAVE_DEDUP_IMAP = 'imap-errore';
-// Message-ID delle email con fattura ricevuta già viste: se la stessa email torna non letta
-// (riletta dall'operatore, ricaricata) non viene rielaborata. Finché K5 non archivia le fatture.
+// Message-ID delle email lasciate non lette nella casella (fatture d'acquisto, che l'app non archivia, o allegati
+// illeggibili): ai giri successivi non vengono riscaricate né notificate di nuovo.
 const FILE_FATTURE_RICEVUTE = 'fattureRicevutePec.json';
 
 // Tipo di ricevuta riconosciuto dal prefisso standard del nome file XML allegato.
@@ -69,41 +69,23 @@ const SOTTOCARTELLE = {
   NON_CLASSIFICATE: 'NonClassificate',
 };
 
-// Esito dichiarato dal committente dentro una Notifica Esito (NE): EC01 accettata, EC02 rifiutata.
+// Esito dichiarato dal committente dentro una Notifica Esito (NE o EC): EC01 accettata, EC02 rifiutata.
 function esitoNotificaEsito(contenutoXml) {
   const match = contenutoXml.toString('utf8').match(/<Esito>\s*(EC0[12])\s*<\/Esito>/i);
   return match?.[1]?.toUpperCase() === 'EC02' ? 'rifiutata' : 'accettata';
-}
-
-// E-AI.1: estrae il testo libero di <Descrizione> da una NE (Notifica Esito).
-function estraiDescrizioneNE(contenutoXml) {
-  const m = contenutoXml.toString('utf8').match(/<Descrizione>\s*([\s\S]+?)\s*<\/Descrizione>/i);
-  return m?.[1]?.trim() || null;
-}
-
-// E-AI.1/2/3: chiama l'AI con un prompt dato, ma solo se autorizzaAiPec è true in config.
-// Restituisce { testo } oppure null se AI non configurata o non autorizzata.
-async function chiamaAISeAutorizzata(config, prompt) {
-  if (!config?.sdi?.autorizzaAiPec) return null;
-  try {
-    const { chiamaAI } = await import('./aiRouterService.js');
-    return await chiamaAI(prompt);
-  } catch {
-    return null;
-  }
 }
 
 // Determina la sottocartella di destinazione in base al tipo di ricevuta/notifica e,
 // solo per NE (che può contenere sia accettazione che rifiuto), al suo contenuto.
 function risolviSottocartella(codiceTipo, contenutoXml) {
   switch (codiceTipo) {
-    case 'RC': case 'DT': case 'EC':
+    case 'RC': case 'DT':
       return SOTTOCARTELLE.ACCETTATE;
     case 'NS':
       return SOTTOCARTELLE.RIFIUTATE;
     case 'MC': case 'AT':
       return SOTTOCARTELLE.MANCATA_CONSEGNA;
-    case 'NE':
+    case 'NE': case 'EC':
       return esitoNotificaEsito(contenutoXml) === 'rifiutata' ? SOTTOCARTELLE.RIFIUTATE : SOTTOCARTELLE.ACCETTATE;
     default:
       return SOTTOCARTELLE.NON_CLASSIFICATE;
@@ -141,7 +123,7 @@ export function classificaAllegatoXml(nomeFile, contenutoXml) {
   if (nomeFile === 'daticert.xml') return { isValido: false, tipo: null, motivo: 'metadato-trasporto' };
   const radice = radiceXml(contenutoXml);
   if (!radice) return { isValido: false, tipo: null, motivo: 'xml-malformato' };
-  if (radice === 'MetadatiInvioFile') return { isValido: false, tipo: null, motivo: 'metadato-trasporto' };
+  if (radice === 'MetadatiInvioFile' || radice === 'FileMetadati') return { isValido: false, tipo: null, motivo: 'metadato-trasporto' };
   if (radice === 'FatturaElettronica') return { isValido: false, tipo: null, motivo: 'fattura-ricevuta' };
   if (RADICE_RICEVUTA[radice]) return { isValido: true, tipo: RADICE_RICEVUTA[radice], motivo: null };
   return { isValido: false, tipo: null, motivo: 'non-riconosciuto' };
@@ -193,6 +175,16 @@ function creaClientImap(pecConfig) {
   });
 }
 
+// Message-ID senza parentesi angolari: envelope IMAP e mailparser non le riportano sempre allo stesso modo.
+const idNudo = (id) => String(id).replace(/[<>\s]/g, '');
+
+// Solo l'intestazione (ENVELOPE), senza scaricare il messaggio.
+async function messageIdIntestazione(client, uid) {
+  let id = null;
+  for await (const m of client.fetch(String(uid), { envelope: true }, { uid: true })) id = m.envelope?.messageId ?? id;
+  return id;
+}
+
 /**
  * Controlla la casella PEC per nuove email da SDI, scarica gli allegati XML,
  * li salva nella cartella archivio configurata e notifica l'utente.
@@ -218,18 +210,21 @@ export async function controllaRicevuteSdi(pecConfig, percorsoArchivio, config =
     try {
       const messaggiTrovati = await client.search(criteriRicercaSdi(dal), { uid: true });
       for (const uid of messaggiTrovati || []) {
+        const fattureViste = await readJson(FILE_FATTURE_RICEVUTE, {});
+        // Nel recupero arretrati (`dal`) si scarica sempre: una mail mista può portare una ricevuta che qui manca.
+        const segnalata = (id) => Object.keys(fattureViste).some((k) => idNudo(k) === idNudo(id));
+        let chiave; // la stessa per cercare e per registrare
+        if (!dal) {
+          chiave = (await messageIdIntestazione(client, uid)) ?? `uid:${uid}`;
+          if (segnalata(chiave)) continue;
+        }
         const { content } = await client.download(uid, undefined, { uid: true });
         if (!content) {
           await sdiLogger.error(`Email SDI senza contenuto scaricabile, ignorata (uid ${uid})`);
           continue;
         }
         const email = await simpleParser(content);
-        const fattureViste = await readJson(FILE_FATTURE_RICEVUTE, {});
-        if (email.messageId && fattureViste[email.messageId]) {
-          await sdiLogger.debug(`Fattura ricevuta già vista, ignorata (${email.messageId})`);
-          await client.messageFlagsAdd(uid, ['\\Seen'], { uid: true });
-          continue;
-        }
+        let conErrori = false; // un allegato illeggibile: la mail resta non letta, ma non si riscarica a ogni giro
         await sdiLogger.info(`Email SDI ricevuta: ${email.subject}`, { da: email.from?.text });
 
         // Estrai allegati da email e da matrioske EML ricorsivamente.
@@ -247,7 +242,8 @@ export async function controllaRicevuteSdi(pecConfig, percorsoArchivio, config =
                 const innerAllegati = await estraiAllegati(inner.attachments, profondita + 1);
                 risultati.push(...innerAllegati);
               } catch (err) {
-                await sdiLogger.warn(`EML malformato ignorato: ${a.filename}`, { err: err.message });
+                conErrori = true;
+                await sdiLogger.error(`EML malformato ignorato: ${a.filename}`, { err: err.message });
               }
             } else {
               // Allegato diretto (XML, PDF, ecc): mantieni
@@ -262,23 +258,12 @@ export async function controllaRicevuteSdi(pecConfig, percorsoArchivio, config =
           await sdiLogger.warn(`Email SDI senza XML tra gli allegati: ${tuttiGliAllegati.map(a => a.filename ?? a.contentType).join(', ')}`);
         }
 
-        // E-AI.3: email SDI senza allegati XML — valuta rilevanza con AI.
-        if (xmlAllegati.length === 0) {
-          const corpo = email.text
-            ?? (email.html ? email.html.replace(/<[^>]+>/g, ' ').slice(0, 2000) : '');
-          await sdiLogger.info(`Email SDI senza allegati XML: ${email.subject}`, { da: email.from?.text });
-          const aiRisposta = await chiamaAISeAutorizzata(config,
-            `Sei un assistente per la fatturazione elettronica italiana. Hai ricevuto un'email dalla casella PEC dello SDI senza allegati XML. Valuta la rilevanza e rispondi in italiano con:\n1. Rilevanza: "ignorabile", "informativa" o "richiede attenzione".\n2. Sommario di una riga.\n\nOggetto: ${email.subject ?? '(vuoto)'}\nCorpo:\n${corpo.slice(0, 2000)}`);
-          if (aiRisposta?.testo) {
-            await sdiLogger.info(`E-AI.3 — valutazione AI email SDI: ${aiRisposta.testo}`);
-            const rilevanza = /richiede attenzione/i.test(aiRisposta.testo) ? 'attenzione'
-              : /informativ/i.test(aiRisposta.testo) ? 'informativa' : null;
-            if (rilevanza) notifica('Email SDI non standard', aiRisposta.testo.slice(0, 200));
-          }
-        }
-
         // Fattura d'acquisto (.xml o .xml.p7m): non archiviata, si registra solo il Message-ID.
         let contieneFatturaRicevuta = tuttiGliAllegati.some(a => a.filename?.toLowerCase().endsWith('.xml.p7m'));
+
+        if (xmlAllegati.length === 0 && !contieneFatturaRicevuta) {
+          await sdiLogger.info(`Email SDI senza allegati XML: ${email.subject}`, { da: email.from?.text });
+        }
 
         for (const allegato of xmlAllegati) {
           const nomeFile = allegato.filename?.toLowerCase();
@@ -293,14 +278,6 @@ export async function controllaRicevuteSdi(pecConfig, percorsoArchivio, config =
               await sdiLogger.debug(`Scartato metadato trasporto: ${allegato.filename} (${classificazione.motivo})`);
             } else {
               await sdiLogger.warn(`Scartato allegato XML non riconosciuto: ${allegato.filename} (${classificazione.motivo})`);
-              // E-AI.2: allegato XML non classificabile — chiedi all'AI cosa contiene.
-              const xmlTesto = allegato.content.toString('utf8').slice(0, 4000);
-              const aiRisposta = await chiamaAISeAutorizzata(config,
-                `Sei un assistente per la fatturazione elettronica italiana. Analizza questo documento XML ricevuto via PEC dallo SDI (Sistema di Interscambio) e rispondi in italiano con:\n1. Tipo di documento riconosciuto.\n2. Se richiede un'azione da parte del mittente della fattura (sì/no e perché).\n3. Un sommario di massimo 2 righe.\n\nDocumento:\n${xmlTesto}`);
-              if (aiRisposta?.testo) {
-                await sdiLogger.info(`E-AI.2 — classificazione AI allegato ${allegato.filename}: ${aiRisposta.testo}`);
-                notifica('Messaggio SDI non standard', aiRisposta.testo.slice(0, 200));
-              }
             }
             continue;
           }
@@ -311,30 +288,22 @@ export async function controllaRicevuteSdi(pecConfig, percorsoArchivio, config =
           nuove += 1;
           await sdiLogger.info(`Archiviato ${allegato.filename} (${tipo.descrizione})`, { destinazione });
           if (!dal) notifica('Ricevuta SDI', `${tipo.descrizione}: ${allegato.filename}`);
-
-          // E-AI.1: NE con esito rifiuto (EC02) — interpreta la Descrizione libera del committente.
-          if (tipo.codice === 'NE' && esitoNotificaEsito(allegato.content) === 'rifiutata') {
-            const descrizione = estraiDescrizioneNE(allegato.content);
-            if (descrizione) {
-              const aiRisposta = await chiamaAISeAutorizzata(config,
-                `Sei un assistente per la fatturazione elettronica italiana. Il committente ha rifiutato una fattura con il seguente motivo dichiarato:\n"${descrizione}"\nIn italiano, proponi in 2-3 righe l'azione correttiva più probabile (es. aggiungere dati di pagamento, correggere un numero d'ordine, ecc.). Sii conciso e pratico.`);
-              if (aiRisposta?.testo) {
-                await sdiLogger.info(`E-AI.1 — proposta AI su NE rifiutata ${allegato.filename}: ${aiRisposta.testo}`);
-                notifica('Fattura rifiutata dal committente', aiRisposta.testo.slice(0, 200));
-              }
-            }
-          }
         }
-        if (contieneFatturaRicevuta && email.messageId) {
-          fattureViste[email.messageId] = {
+        if (!contieneFatturaRicevuta && !conErrori) {
+          // Segna come letta la sola email SDI appena processata (nessun'altra email toccata).
+          await client.messageFlagsAdd(uid, ['\\Seen'], { uid: true });
+        } else if (!dal) {
+          // Le ricevute leggibili sono già archiviate (un errore di scrittura interrompe il giro prima di qui).
+          // Registrata dalle versioni precedenti col Message-ID del messaggio scaricato: non si segnala di nuovo.
+          const giaSegnalata = Boolean(email.messageId) && segnalata(email.messageId);
+          fattureViste[chiave] = {
             oggetto: email.subject ?? null,
             allegati: tuttiGliAllegati.map(a => a.filename).filter(Boolean),
             data: new Date().toISOString(),
           };
           await writeJson(FILE_FATTURE_RICEVUTE, fattureViste);
+          if (contieneFatturaRicevuta && !giaSegnalata) notifica('Fattura d\'acquisto via PEC', `L'app non archivia le fatture d'acquisto: scaricala dalla PEC, la mail resta non letta. ${email.subject ?? ''}`.trim());
         }
-        // Segna come letta la sola email SDI appena processata (nessun'altra email toccata).
-        await client.messageFlagsAdd(uid, ['\\Seen'], { uid: true });
       }
     } finally {
       lock.release();
@@ -390,10 +359,11 @@ const TIPI_ACCETTAZIONE = new Set(['RC', 'DT', 'EC', 'MC', 'AT']);
 
 
 /**
- * Stato SDI corrente di una fattura. Ha priorità l'esito scritto nell'ultimo invio
- * (`esitoSdi`, sincronizzato con la fattura: il primo dispositivo che riceve la ricevuta lo
+ * Stato SDI corrente di una fattura. Vale l'ultimo invio partito (diverso da `errore-invio`; se
+ * non c'è, il primo): gli scarti dei tentativi precedenti non contano, un'accettazione conta sempre.
+ * Ha priorità l'esito scritto in quell'invio (`esitoSdi`, sincronizzato con la fattura: il primo dispositivo che riceve la ricevuta lo
  * registra); se manca, si determina dalla ricevuta più recente tra i tentativi di invio
- * (invoice.invii), letta dalle ricevute archiviate su questo dispositivo.
+ * (invoice.invii) da quello in poi, letta dalle ricevute archiviate su questo dispositivo.
  * Una fattura mai inviata o senza ricevute ancora arrivate risulta 'in-attesa'.
  * @returns {Promise<{ stato: 'accettata'|'scartata'|'in-attesa', data: string|null }>}
  */
@@ -407,7 +377,9 @@ export async function statoSdiFattura(invoice, config) {
   if (invii.length === 0) return { stato: 'in-attesa', data: null };
   // Un invio già accettato (anche non recapitato) vale per tutta la fattura: un reinvio successivo è scartato dallo SDI come duplicato.
   const accettato = invii.map((i) => esitoNormalizzato(i.esitoSdi)).find((e) => e?.stato === 'accettata');
-  const registrato = accettato ?? esitoNormalizzato(invii.at(-1).esitoSdi);
+  // Un reinvio fallito (`errore-invio`) non è un nuovo invio: lo scarto precedente resta aperto.
+  const riferimento = Math.max(0, invii.findLastIndex((i) => i.esito !== 'errore-invio'));
+  const registrato = accettato ?? esitoNormalizzato(invii[riferimento].esitoSdi);
   // Uno scarto registrato può essere un reinvio duplicato di una fattura accettata solo nei file locali: si controllano anche quelli.
   if (registrato?.stato && registrato.stato !== 'scartata') return { stato: registrato.stato, data: registrato.data ?? null };
 
@@ -415,8 +387,9 @@ export async function statoSdiFattura(invoice, config) {
     const prefisso = generaNomeFileXml(config.fornitore, progressivoInvio).replace(/\.xml$/i, '');
     return listaRicevutePerFattura(config.sdi.percorsoArchivio, prefisso);
   }));
-  const tutte = perProgressivo.flat().sort((a, b) => b.data.localeCompare(a.data));
-  const ultima = tutte.find((r) => TIPI_ACCETTAZIONE.has(r.tipo)) ?? tutte.find((r) => r.tipo === 'NS');
+  const recenti = (liste) => liste.flat().sort((a, b) => b.data.localeCompare(a.data));
+  const ultima = recenti(perProgressivo).find((r) => TIPI_ACCETTAZIONE.has(r.tipo))
+    ?? recenti(perProgressivo.slice(riferimento)).find((r) => r.tipo === 'NS');
   if (registrato?.stato && !TIPI_ACCETTAZIONE.has(ultima?.tipo)) return { stato: registrato.stato, data: registrato.data ?? null };
   if (!ultima) return { stato: 'in-attesa', data: null };
   return { stato: TIPI_ACCETTAZIONE.has(ultima.tipo) ? 'accettata' : 'scartata', data: ultima.data };
@@ -577,6 +550,8 @@ async function listaRicevuteArchivio(percorsoArchivio, prefissoNomeFile) {
       const tipo = riconosciTipo(nomeFile);
       const info = await stat(percorso);
       const ricevuta = { nomeFile, tipo: tipo.codice, descrizione: tipo.descrizione, data: info.mtime.toISOString() };
+      // EC con rifiuto (EC02): vale come una NE, non come accettazione.
+      if (tipo.codice === 'EC' && esitoNotificaEsito(await leggiConRiprova(percorso)) === 'rifiutata') ricevuta.tipo = 'NE';
       // Solo per le notifiche di scarto (NS) si legge il contenuto per estrarre il
       // dettaglio errori SDI: le altre ricevute non hanno <ListaErrori> da mostrare.
       if (tipo.codice === 'NS') {

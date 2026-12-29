@@ -3,7 +3,7 @@
 import { impostaCassaAnno, aliquotaImposta, roundEuro } from './forfettarioService.js';
 import { tutteLeFattureRisolte } from './forfettarioService.js';
 import { arricchisciStatoPagamento } from './invoiceService.js';
-import { listVersamenti, contributiInpsVersati, accontiImpostaVersati } from './versamentiF24Service.js';
+import { listVersamenti, contributiInpsVersati, accontiImpostaVersati, accontiInpsAnno } from './versamentiF24Service.js';
 import { regoleAnno, leggiPacchettoVersionato } from './regoleFiscaliService.js';
 
 const CODICE_ALIQUOTA_GS = { 24: 'A', 25.72: 'B', 26.07: 'C' };
@@ -79,6 +79,7 @@ export async function prospettoDichiarazione(config, anno) {
     impostaCassaAnno(anno, tutte, config, versamenti, regole),
     impostaCassaAnno(anno - 1, tutte, config, versamentiPrec, regole),
   ]);
+  const accontiInps = accontiInpsAnno(versamenti, anno, datiPrec.inps ?? 0); // stesso calcolo del piano F24
   const gestioneSeparata = f.gestionePrevidenziale === 'gestioneSeparata';
   const gs = regole.inpsGestioneSeparata;
   const aliquotaGs = f.altraCoperturaPrevidenziale ? (gs?.aliquotaAltreAttivita ?? 24) : (gs?.aliquota ?? 26.07);
@@ -93,7 +94,7 @@ export async function prospettoDichiarazione(config, anno) {
     gestioneSeparata,
     aliquotaGs,
     massimale: gs?.massimale ?? 119650,
-    inpsAccontiVersati: (datiPrec.inps ?? 0) * 0.8, // stesso criterio del piano F24: 80% dell'INPS dell'anno precedente
+    inpsAccontiVersati: accontiInps.importo,
   });
 
   const avvisi = [
@@ -105,7 +106,7 @@ export async function prospettoDichiarazione(config, anno) {
   if (!f.codiceAteco) avvisi.push('Codice ATECO non configurato: LM22 colonna 1 da compilare a mano.');
   if (f.altreAttivitaCoefficienteDiverso) avvisi.push('Hai altre attività con coefficiente diverso: il prospetto applica un solo coefficiente, compila a mano un rigo LM per ciascun gruppo.');
   if (!gestioneSeparata) avvisi.push('Gestione separata non configurata: quadro RR non incluso.');
-  else avvisi.push('RR5 colonna 16: acconti INPS stimati dall\'anno precedente (80%), non risultano dai versamenti registrati.');
+  else avvisi.push(`RR5 colonna 16. ${accontiInps.avviso}`);
   if (regole.provvisorie && regole.banner) avvisi.push(regole.banner);
 
   const righe = Object.entries(valori).map(([chiave, valore]) => ({

@@ -10,6 +10,8 @@ const euroIntero = (n) => (n == null ? null : Math.round(n));
 const testo = (n) => (n == null ? '' : String(n));
 const mostra = (n) => (n == null || n === '' ? '' : new Intl.NumberFormat('it-IT').format(Number(n)));
 
+// Anno del modello su cui sono state verificate le colonne (vedi nota in testa).
+const MODELLO_VERIFICATO = 2026;
 const ivca = computed(() => props.rw.ivca);
 const mancaFine = computed(() => !!ivca.value?.mancaValoreMercato);
 const conRt = computed(() => (props.rw.plusvalenze?.cessioni?.length ?? 0) > 0);
@@ -77,6 +79,7 @@ async function copia(chiave, valore) {
       <span>Investimenti all'estero e/o attività estere di natura finanziaria · IVIE / IVAFE / Imposta cripto-attività</span>
       <span class="rw-periodo">Redditi PF {{ anno + 1 }} · Periodo d'imposta {{ anno }}</span>
     </div>
+    <p v-if="anno + 1 !== MODELLO_VERIFICATO" class="note-legal rw-modello">Colonne verificate sul modello Redditi PF {{ MODELLO_VERIFICATO }}: per il {{ anno + 1 }} controlla la numerazione sulle istruzioni dell'anno.</p>
 
     <div class="rw-sezione">
       <div class="rw-nome-rigo">RW1</div>

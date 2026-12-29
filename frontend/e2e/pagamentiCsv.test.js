@@ -83,7 +83,7 @@ test('scelta manuale e conferma: l\'incasso va sulla fattura scelta, una volta s
   assert.equal(richieste, 1, 'il doppio clic non invia due incassi');
   const dopo = await fattura(3, CLI.it);
   assert.equal(dopo.pagamenti.length, prima + 1);
-  assert.deepEqual(dopo.pagamenti.at(-1), { data: `${ANNO}-05-11`, importo: 0.37 });
+  assert.deepEqual(dopo.pagamenti.at(-1), { data: `${ANNO}-05-11`, importo: 0.37, metodo: 'MP05' });
   ui.verificaNessunErrore();
 });
 
@@ -92,7 +92,7 @@ test('conferma della preselezionata: fattura saldata, riga registrata', async ()
   const riga = righe().nth(0);
   await riga.getByRole('button', { name: 'Conferma' }).click();
   await riga.getByText('✓ Registrato').waitFor();
-  assert.deepEqual((await fattura(4, CLI.it)).pagamenti, [{ data: `${ANNO}-05-10`, importo: manuale.residuo }]);
+  assert.deepEqual((await fattura(4, CLI.it)).pagamenti, [{ data: `${ANNO}-05-10`, importo: manuale.residuo, metodo: 'MP05' }]);
   const aperte = (await ui.amb.api('GET', '/api/forfettario/fatture-aperte')).corpo;
   assert.ok(!aperte.some((f) => f.mese === 4 && f.clienteId === CLI.it));
   ui.verificaNessunErrore();

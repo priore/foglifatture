@@ -42,6 +42,7 @@ watch(() => route.query.sub, (sub) => { if (TABS.includes(sub)) tabAttivo.value 
 const partitaIvaOk = computed(() => pivaValida(props.modelValue.partitaIva));
 const codiceFiscaleOk = computed(() => codiceFiscaleValido(props.modelValue.codiceFiscale));
 
+const annoCorrente = new Date().getFullYear();
 const codici = ref([]);
 const aggiornando = ref(false);
 const messaggioAggiorna = ref('');
@@ -73,6 +74,12 @@ function scegliSede(codice) {
   popupSedi.value = false;
 }
 
+// Se le regole fiscali dell'anno indicano la soglia, vale quella: il campo la mostra senza modificare il valore salvato.
+const sogliaRegole = ref(null);
+onMounted(() => {
+  api.regoleFiscaliAnno(annoCorrente).then((r) => { sogliaRegole.value = r?.forfettario?.sogliaAnnua ?? null; }).catch(() => {});
+});
+
 onMounted(async () => {
   codici.value = await api.settoriAteco();
 });
@@ -94,7 +101,6 @@ async function aggiornaElencoAteco() {
 // Aliquota agevolata: eligibile solo se dataInizioAttivita è impostata e l'attività
 // è nei primi 5 anni solari (anno inizio incluso). Fuori da questa finestra il flag
 // non ha alcun effetto fiscale, quindi viene disabilitato e azzerato.
-const annoCorrente = new Date().getFullYear();
 const requisitiEligibili = computed(() => {
   const d = props.forfettario.dataInizioAttivita;
   if (!d) return false;
@@ -171,7 +177,14 @@ function selezionaCodice(codice) {
       <div class="card-head"><h2>Regime forfettario</h2></div>
       <div class="card-body">
         <div class="form-grid">
-          <div class="field"><label>Soglia fatturato annuo (€)</label><input type="number" step="1" min="1" v-model.number="forfettario.sogliaAnnua"></div>
+          <div class="field">
+            <label for="soglia-annua">Soglia fatturato annuo (€)</label>
+            <input v-if="sogliaRegole === null" id="soglia-annua" type="number" step="1" min="1" v-model.number="forfettario.sogliaAnnua">
+            <template v-else>
+              <input id="soglia-annua" type="number" :value="sogliaRegole" disabled aria-describedby="soglia-annua-nota">
+              <small id="soglia-annua-nota" class="note-legal" style="margin-top:var(--gap-xs)">Valore in vigore per il {{ annoCorrente }}, dalle regole fiscali dell'anno. Per un limite più basso usa «Limite personale di sicurezza».</small>
+            </template>
+          </div>
           <div class="field">
             <label>Limite personale di sicurezza (€)</label>
             <input type="number" step="1" min="0" v-model.number="forfettario.limitePersonale" placeholder="0 = disabilitato">
@@ -221,7 +234,7 @@ function selezionaCodice(codice) {
                 <small v-if="!requisitiEligibili" class="note-legal" style="margin-top:6px">
                   {{ forfettario.dataInizioAttivita ? 'Attività avviata da più di 5 anni: aliquota ordinaria 15% applicata.' : 'Inserisci la data di inizio attività per verificare l\'eligibilità.' }}
                 </small>
-                <small class="note-legal" style="margin-top:6px;display:block">L. 190/2014 c. 65: nessuna attività d'impresa o professionale nei 3 anni precedenti e l'attività non prosegue un lavoro dipendente. Se non spuntato, l'imposta stimata usa il 15% (scelta prudente).</small>
+                <small class="note-legal" style="margin-top:6px;display:block">L. 190/2014 art. 1 c. 65 (dal 1/1/2027: D.Lgs. 117/2026 art. 235 c. 2): nessuna attività d'impresa o professionale nei 3 anni precedenti e l'attività non prosegue un lavoro dipendente. Se non spuntato, l'imposta stimata usa il 15% (scelta prudente).</small>
                 <div style="display:flex;justify-content:flex-end;margin-top:6px">
                   <button type="button" class="btn-ai" :disabled="spiegaRequisitiInCorso" @click="spiegaRequisitiConAI">{{ spiegaRequisitiInCorso ? '…' : 'Spiega con AI' }}</button>
                 </div>

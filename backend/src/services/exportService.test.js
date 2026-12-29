@@ -9,6 +9,8 @@ mock.module('./invoiceService.js', {
       { chiave: '2026-01-cliA', anno: 2026, mese: 1, clienteId: 'cliA' },
       { chiave: '2026-06-cliA', anno: 2026, mese: 6, clienteId: 'cliA' },
       { chiave: '2026-09-cliA', anno: 2026, mese: 9, clienteId: 'cliA' },
+      ...[1, 2, 3, 4, 5].map((mese) => ({ chiave: `2028-0${mese}-cliA`, anno: 2028, mese, clienteId: 'cliA' })),
+      { chiave: '2029-01-cliA', anno: 2029, mese: 1, clienteId: 'cliA' },
     ],
     getInvoice: async (anno, mese, clienteId) => {
       const chiave = `${anno}-${String(mese).padStart(2, '0')}-${clienteId}`;
@@ -22,6 +24,16 @@ mock.module('./invoiceService.js', {
           pagamenti: [{ data: '2026-09-05', importo: 300, btc: { txid: 'a'.repeat(64), satoshi: 300000, cambioEurBtc: 100000, fonteCambio: 'Kraken' } }],
         },
       };
+      // 2028: rate con metodi diversi, nota di credito, BTC, rata senza metodo, formato con solo dataPagamento.
+      const f = (mese, extra) => ({ anno: 2028, mese, clienteId: 'cliA', numero: 10 + mese, data: `2028-0${mese}-01`, imponibile: 100, bollo: 0, nettoAPagare: 100, ...extra });
+      Object.assign(store, {
+        '2028-01-cliA': f(1, { pagamenti: [{ data: '2028-02-01', importo: 60, metodo: 'MP02' }, { data: '2028-02-02', importo: 40, metodo: 'MP01' }] }),
+        '2028-02-cliA': f(2, { notaCredito: { nettoAPagare: 100 }, pagamenti: [{ data: '2028-03-01', importo: 100, metodo: 'MP08' }] }),
+        '2028-03-cliA': f(3, { pagamenti: [{ data: '2028-04-01', importo: 100, btc: { txid: 'b'.repeat(64), satoshi: 100000, cambioEurBtc: 100000, fonteCambio: 'Kraken' } }] }),
+        '2028-04-cliA': f(4, { pagamenti: [{ data: '2028-05-01', importo: 100 }] }),
+        '2028-05-cliA': f(5, { dataPagamento: '2028-06-01' }),
+        '2029-01-cliA': { ...f(1, { pagamenti: [{ data: '2029-02-01', importo: 100, metodo: 'toString' }] }), anno: 2029, numero: 21 },
+      });
       return store[chiave] ?? null;
     },
   },
@@ -112,4 +124,23 @@ test('regole cripto non attive: riepilogo lo segnala senza righe imposta', async
   const csv = await esportaReportCommercialistaCsv(configBase, 2026);
   assert.match(csv, /regole cripto non attive/);
   assert.doesNotMatch(csv, /Imposta sostitutiva \d+%/);
+});
+
+test('sezione cassa: una riga per rata con importo e metodo, totale uguale alla somma delle rate', async () => {
+  const csv = await esportaReportCommercialistaCsv(configBase, 2028);
+  const righe = csv.split('Fatture incassate nel 2028')[1].split('\n\n')[0].split('\n').filter((r) => /^1\d,/.test(r)).map((r) => r.split(','));
+  assert.deepEqual(righe.map((c) => [c[0], c[7], c[6], c[8]]), [
+    ['11', '2028-02-01', '60.00', 'assegno'],
+    ['11', '2028-02-02', '40.00', 'contanti'],
+    ['12', '2028-03-01', '100.00', 'carta di pagamento'],
+    ['13', '2028-04-01', '100.00', 'BTC'],
+    ['14', '2028-05-01', '100.00', 'bonifico'],
+    ['15', '2028-06-01', '100.00', 'bonifico'],
+  ]);
+  assert.deepEqual(righe[3].slice(9), ['b'.repeat(64), '0.00100000', '100000.00', 'Kraken']);
+  assert.match(csv.split('cassa (anno incasso')[1], /\nRicavi cumulati,500\.00,/);
+});
+
+test('metodo che coincide con una chiave del prototipo: resta il dedotto', async () => {
+  assert.match(await esportaReportCommercialistaCsv(configBase, 2029), /2029-02-01,bonifico,/);
 });

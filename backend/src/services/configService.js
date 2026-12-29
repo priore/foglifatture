@@ -10,6 +10,7 @@ import { VERSIONE_TERMINI } from '../lib/termini.js';
 import { readJson, writeJson, DATA_DIR, setDataDir, leggiConRiprova } from '../lib/jsonStore.js';
 import { relativizzaPercorsoSdi, risolviPercorsoSdi } from '../lib/percorsoSdi.js';
 import { percorsoCambiato } from '../lib/cloudHook.js';
+import { VERSIONE_CONSENSO_AI } from '../lib/informativaAi.js';
 
 const CONFIG_FILE = 'config.json';
 
@@ -70,7 +71,6 @@ const DEFAULT_CONFIG = {
     percorsoArchivio: '',
     intervalloPollingMinuti: 15,
     pollingAbilitato: true, // flag on/off del controllo automatico ricevute SDI via IMAP
-    autorizzaAiPec: false, // E-AI: autorizza invio contenuto messaggi SDI/PEC all'AI per interpretazione (default off)
   },
   backup: {
     // Backup automatico cifrato di backend/data/. La password è salvata in chiaro qui
@@ -111,6 +111,8 @@ const DEFAULT_CONFIG = {
   ai: {
     // G-AI C.9: autorizza l'invio all'AI di dati fiscali personali (importi, codici tributo). Default off.
     autorizzaDatiFiscali: false,
+    // Versione del testo di consenso accettato: senza quella corrente il flag non vale (lib/informativaAi.js).
+    versioneConsenso: '',
   },
   mcp: {
     // FP-035: server MCP in sola lettura. Il toggle vale come consenso esplicito all'invio di
@@ -307,7 +309,7 @@ export function validaConfig(partialConfig) {
     const idVisti = new Set();
     partialConfig.clienti.forEach((c, i) => {
       const etichetta = c.denominazione || `#${i + 1}`;
-      piva(`cliente[${etichetta}]`, c, (c.paese ?? 'IT').toUpperCase() !== 'IT');
+      piva(`cliente[${etichetta}]`, c, (c.paese || 'IT').toUpperCase() !== 'IT');
       if (c.codiceDestinatarioSdi !== undefined
         && !campoValido(c.codiceDestinatarioSdi, REGEX_CODICE_SDI)) {
         errori.push(`cliente[${etichetta}]: Codice destinatario SDI deve essere di 6 o 7 caratteri alfanumerici`);
@@ -383,6 +385,14 @@ export function validaConfigCripto({ importBtc, metodoPlusvalenze }) {
   }
 }
 
+// Il consenso cambia solo col suo gesto (casella o «Sì, sempre»: salvano il solo flag), che registra la versione del testo.
+// Il salvataggio dell'intera configurazione può portare una copia vecchia: non lo tocca.
+function consensoDaSalvare(patch) {
+  const { autorizzaDatiFiscali, versioneConsenso, ...altro } = patch.ai ?? {};
+  if (Object.keys(patch).join() !== 'ai' || Object.keys(patch.ai ?? {}).join() !== 'autorizzaDatiFiscali') return altro;
+  return { autorizzaDatiFiscali, versioneConsenso: autorizzaDatiFiscali === true ? VERSIONE_CONSENSO_AI : '' };
+}
+
 export async function saveConfig(partialConfig) {
   validaConfigCripto(partialConfig);
   const current = await getConfig();
@@ -410,7 +420,7 @@ export async function saveConfig(partialConfig) {
     backup: { ...fondiSezione(current.backup, partialConfig.backup), password: '' },
     reminder: fondiSezione(current.reminder, partialConfig.reminder),
     forfettario: fondiSezione(current.forfettario, partialConfig.forfettario),
-    ai: fondiSezione(current.ai, partialConfig.ai),
+    ai: fondiSezione(current.ai, consensoDaSalvare(partialConfig)),
     importBtc: fondiSezione(current.importBtc, partialConfig.importBtc),
     // mcp non passa dal salvataggio generico: solo salvaMcp() (toggle e token).
     mcp: current.mcp,

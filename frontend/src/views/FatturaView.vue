@@ -19,14 +19,14 @@ import MonthSwitcher from '../components/common/MonthSwitcher.vue';
 import StatoPagina from '../components/common/StatoPagina.vue';
 import ClienteSwitcher from '../components/common/ClienteSwitcher.vue';
 import TemplateStampa from '../components/common/TemplateStampa.vue';
-import { api } from '../services/api.js';
+import { api, richiesta } from '../services/api.js';
 import { capacita } from '../composables/useCapacita.js';
 import { registro } from '../registroEstensioni.js';
 import { caricaQuota, daAccantonare } from '../composables/useAccantonamento.js';
 import { esportaPdf, generaPdfBlob } from '../composables/usePdfExport.js';
 import { inviaPdfEmail } from '../composables/useMailto.js';
 import { preparaDatiFattura, pagamentoDaConfig } from '../composables/useTemplateData.js';
-import { formattaEuro } from '../composables/useFormati.js';
+import { formattaEuro, esitoInvioEmail, dataIt } from '../composables/useFormati.js';
 import { daRimborsareNota as calcolaDaRimborsareNota, anteprimaManuale, indirizzoBech32NonValido } from '../composables/useCalcoliFattura.js';
 
 // Una vista di dettaglio (shell compatta) arriva con mese e cliente nel percorso; senza, vale il mese corrente.
@@ -134,6 +134,7 @@ const datiFattura = computed(() => {
     rivalsaInps: anteprimaEffettiva.value.rivalsaInps ?? 0,
     bolloApplicabile: anteprimaEffettiva.value.bolloApplicabile,
     nettoAPagare: anteprimaEffettiva.value.nettoAPagare,
+    trattamentoEstero: fatturaGenerata.value ? fatturaGenerata.value.trattamentoEstero : anteprima.value?.trattamentoEstero,
     // Se già generata, usa i valori congelati in fattura (immutabili dopo l'emissione):
     // altrimenti mostra un'anteprima dal cliente corrente.
     pagamentoBtc: fatturaGenerata.value?.pagamentoBtc ?? clienteCorrente.value.pagamentoBtc,
@@ -142,6 +143,16 @@ const datiFattura = computed(() => {
     dataScadenzaPagamento: fatturaGenerata.value?.dataScadenzaPagamento ?? null,
     rate: rate.value,
   });
+});
+
+// Le diciture estere dipendono dalla data del documento: cambiandola l'anteprima si richiede di nuovo.
+watch(dataFattura, async (data) => {
+  const prima = anteprima.value;
+  if (fatturaGenerata.value || !prima || !data || prima.data === data) return;
+  const nuova = await richiesta(`/invoice/${prima.anno}/${prima.mese}/${prima.clienteId}/anteprima?data=${data}`).catch(() => null);
+  // Risposta superata se nel frattempo sono cambiati cliente, mese o data.
+  const stessoDocumento = anteprima.value === prima && clienteId.value === prima.clienteId && anno.value === prima.anno && mese.value === prima.mese;
+  if (nuova && stessoDocumento && dataFattura.value === data) anteprima.value = { ...nuova, clienteId: prima.clienteId };
 });
 
 // Copia in arrivo da «Duplica» (estensione): si applica quando la destinazione è caricata e ancora senza fattura.
@@ -164,6 +175,7 @@ async function caricaAnteprima({ azzera = false } = {}) {
   if (azzera) { fatturaGenerata.value = null; ricevuteSdi.value = []; anteprima.value = null; }
   erroreCaricamento.value = '';
   let anteprimaNuova; let fatturaNuova;
+  const cliente = clienteId.value;
   try {
     [anteprimaNuova, fatturaNuova] = await Promise.all([
       api.anteprimaFattura(anno.value, mese.value, clienteId.value),
@@ -174,7 +186,7 @@ async function caricaAnteprima({ azzera = false } = {}) {
     return;
   }
   if (mia !== ultimaRichiesta) return;
-  anteprima.value = anteprimaNuova;
+  anteprima.value = { ...anteprimaNuova, clienteId: cliente };
   fatturaGenerata.value = fatturaNuova;
   dataFattura.value = fatturaGenerata.value?.data ?? dataDefault();
   rate.value = fatturaGenerata.value?.rate ?? null;
@@ -292,6 +304,18 @@ async function eliminaPagamento(indice) {
   if (!(await chiediConferma('Eliminare il pagamento registrato? Lo stato di incasso della fattura verrà ricalcolato.', { titolo: 'Elimina pagamento', ok: 'Elimina' }))) return;
   await api.eliminaPagamentoFattura(fatturaGenerata.value.anno, fatturaGenerata.value.mese, fatturaGenerata.value.clienteId, indice);
   fatturaGenerata.value = await api.getFattura(anno.value, mese.value, clienteId.value);
+}
+
+// Stessi codici della modalità di pagamento di fornitore e clienti.
+const METODI_INCASSO = [['MP05', 'Bonifico'], ['MP19', 'Addebito diretto SEPA'], ['MP08', 'Carta di pagamento'], ['MP02', 'Assegno'], ['MP01', 'Contanti'], ['BTC', 'Bitcoin']];
+
+async function salvaMetodo(indice, metodo) {
+  const { anno: a, mese: m, clienteId: c } = fatturaGenerata.value;
+  try {
+    fatturaGenerata.value = await richiesta(`/invoice/${a}/${m}/${c}/pagamenti/${indice}`, { method: 'PATCH', body: JSON.stringify({ metodo }) });
+  } catch (err) {
+    await avvisa(err.message);
+  }
 }
 
 // Incasso in valuta estera (es. USD, GBP): importo EUR calcolato dal backend (importoValuta / cambio).
@@ -510,7 +534,7 @@ function riepilogoInvioSdi(f, notaCredito = false) {
   if (!doc) { avvisa('Documento non disponibile: ricarica la pagina e riprova.', { titolo: 'Invio non possibile' }); return null; }
   const importo = Number.isFinite(doc.nettoAPagare) ? formattaEuro(doc.nettoAPagare) : 'non disponibile';
   const numero = doc.numero ?? 'non disponibile';
-  const data = doc.data ?? 'non disponibile';
+  const data = dataIt(doc.data) || 'non disponibile';
   const destinatario = config.value?.pec?.destinatarioSdi || 'indirizzo SDI predefinito';
   return `${notaCredito ? 'Nota di credito' : 'Fattura'} n. ${numero}\nCliente: ${clienteCorrente.value?.denominazione || '—'}\nImporto: ${importo}\nData: ${data}\nDestinatario: ${destinatario}`;
 }
@@ -646,9 +670,7 @@ async function inviaEmail() {
     const corpo = `Buongiorno,\n\nin allegato la fattura relativa al mese di ${String(mese.value).padStart(2, '0')}/${anno.value}.\n\nCordiali saluti.`;
     const emailDest = clienteCorrente.value.emailFattura || clienteCorrente.value.email;
     const risultato = await inviaPdfEmail(pdfBlob, nomeFile, emailDest, oggetto, corpo, { tipo: 'fattura', anno: anno.value, mese: mese.value, clienteId: clienteId.value });
-    esitoEmail.value = risultato.messaggio ?? (risultato.modalita === 'mail-app-mac'
-      ? 'Bozza aperta in Mail con allegato pronto'
-      : 'PDF salvato e rivelato nel file manager: trascinalo nella mail appena aperta');
+    esitoEmail.value = esitoInvioEmail(risultato);
   } catch (err) {
     esitoEmail.value = `Errore: ${err.message}`;
   } finally {
@@ -733,7 +755,7 @@ onMounted(() => { caricaSequenza(); return caricaPagina(); });
     <div class="page-head">
       <div>
         <h1>Fatture</h1>
-        <p>{{ modoManuale ? 'Importo e dicitura liberi' : 'Generata da Timesheet · Tariffa oraria configurabile in Impostazioni' }}</p>
+        <p>{{ modoManuale ? 'Importo e dicitura liberi' : 'Generata da Timesheet · Tariffa oraria nella scheda del cliente, in Clienti' }}</p>
       </div>
     </div>
     <p class="avviso-numerazione" v-if="numeriMancanti.length">
@@ -750,7 +772,7 @@ onMounted(() => { caricaSequenza(); return caricaPagina(); });
     <StatoPagina v-if="erroreCaricamento || !config || (clienteCorrente && !anteprima)" :errore="erroreCaricamento" @riprova="config ? caricaAnteprima({ azzera: true }) : caricaPagina()" />
     <StatoPagina v-else-if="!clienteCorrente" vuoto="Non c'è ancora nessun cliente attivo a cui intestare la fattura." azione="Aggiungi il primo cliente" verso="/clienti" />
     <div class="two-col fattura-colonne" v-if="anteprima && config && clienteCorrente">
-      <div>
+      <div :data-guida="['fattura-prepara', 'fattura-emetti', 'fattura-incassa'][tappa]">
         <TabbarPassi :passi="TAPPE" :model-value="tappa" @update:model-value="vaiATappa" />
         <p class="stato-sdi" data-stato-sdi>
           <strong>Stato SDI:</strong> {{ statoSdi }}
@@ -844,7 +866,7 @@ onMounted(() => { caricaSequenza(); return caricaPagina(); });
           <div class="card-head"><h2>Emetti</h2></div>
           <div class="card-body" style="display:flex;flex-direction:column;gap:var(--gap-md)">
             <button class="btn btn-primary" :disabled="nuovaBloccata || fatturaAccettataSdi || (modoManuale && (!importoValido || !descrizioneManuale))" @click="generaFattura()">
-              {{ fatturaGenerata ? 'Rigenera fattura' : 'Genera fattura' }} n. {{ fatturaGenerata?.numero ?? '' }}
+              {{ fatturaGenerata ? `Rigenera fattura n. ${fatturaGenerata.numero ?? ''}` : 'Genera fattura' }}
             </button>
             <small v-if="nuovaBloccata" class="note-legal">Cliente disattivato: non si creano fatture nuove. Per farlo riattivalo in <router-link to="/clienti">Clienti</router-link>.</small>
             <small v-else-if="!fatturaAccettataSdi && modoManuale && (!importoValido || !descrizioneManuale)" class="note-legal">Per generare la fattura completa importo e descrizione nella tappa Prepara. <button type="button" class="btn btn-blue" @click="vaiATappa(0)">Vai a Prepara</button></small>
@@ -871,7 +893,7 @@ onMounted(() => { caricaSequenza(); return caricaPagina(); });
           <div class="card-body" style="display:flex;flex-direction:column;gap:var(--gap-md)">
             <template v-if="fatturaGenerata.notaCredito">
               <p class="note-legal">
-                Nota n. {{ fatturaGenerata.notaCredito.numero }} del {{ fatturaGenerata.notaCredito.data }}:
+                Nota n. {{ fatturaGenerata.notaCredito.numero }} del {{ dataIt(fatturaGenerata.notaCredito.data) }}:
                 storno di {{ fatturaGenerata.notaCredito.nettoAPagare.toFixed(2) }} € sulla fattura n. {{ fatturaGenerata.numero }}.
               </p>
               <p v-if="daRimborsareNota > 0" class="note-legal" style="color:var(--warn)">
@@ -882,8 +904,10 @@ onMounted(() => { caricaSequenza(); return caricaPagina(); });
               <small v-if="fatturaGenerata.notaCredito.invii.length" class="note-legal">Tentativi di invio: {{ fatturaGenerata.notaCredito.invii.length }}.</small>
             </template>
             <template v-else>
-              <label for="importo-nota">Importo da stornare (vuoto = intera fattura)</label>
-              <input id="importo-nota" v-model="importoNota" type="number" min="0.01" step="0.01" :max="fatturaGenerata.imponibile" :placeholder="fatturaGenerata.imponibile.toFixed(2)" />
+              <div class="field">
+                <label for="importo-nota">Importo da stornare (vuoto = intera fattura)</label>
+                <input id="importo-nota" v-model="importoNota" type="number" min="0.01" step="0.01" :max="fatturaGenerata.imponibile" :placeholder="fatturaGenerata.imponibile.toFixed(2)" />
+              </div>
               <button class="btn btn-warn" :disabled="lavorandoNota" @click="emettiNotaCredito">Emetti nota di credito</button>
               <small class="note-legal">Una sola nota per fattura. Prende il prossimo numero della sequenza.</small>
             </template>
@@ -941,6 +965,14 @@ onMounted(() => { caricaSequenza(); return caricaPagina(); });
                       <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></svg>
                     </button>
                   </div>
+                  <div class="pagamento-metodo">
+                    <span>Metodo</span>
+                    <SelectField titolo="Metodo di incasso" descrizione="Riportato nell'export per il commercialista" :aria-label="`Metodo dell'incasso del ${formattaData(p.data)}`" :model-value="p.btc ? 'BTC' : (p.metodo ?? '')" :disabled="Boolean(p.btc)" @update:model-value="salvaMetodo(i, $event)">
+                      <option value="">Non indicato (nell'export: bonifico)</option>
+                      <option v-for="[codice, nome] in METODI_INCASSO" :key="codice" :value="codice" :disabled="codice === 'BTC' && !p.btc">{{ codice === 'BTC' && !p.btc ? 'Bitcoin (solo con «Registra incasso in BTC»)' : nome }}</option>
+                    </SelectField>
+                  </div>
+                  <small v-if="p.btc" class="note-legal">Incasso in BTC: il metodo non si cambia.</small>
                   <a v-if="p.btc" class="chip-tx" :href="`https://mempool.space/tx/${p.btc.txid}`" target="_blank" rel="noopener" :title="p.btc.txid">
                     <span class="chip-tx-icon">₿</span>
                     <span class="chip-tx-id">{{ p.btc.txid.slice(0, 8) }}…{{ p.btc.txid.slice(-8) }}</span>
@@ -1074,6 +1106,8 @@ onMounted(() => { caricaSequenza(); return caricaPagina(); });
 <style scoped>
 .lista-piatta { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
 .pagamento { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; background: var(--ground); border: 1px solid var(--line); border-radius: var(--radius-md); padding: 10px 12px; }
+.pagamento-metodo { display: flex; align-items: center; gap: var(--gap-sm); width: 100%; }
+.pagamento-metodo .select-field { flex: 1; min-width: 0; }
 .pagamento-main { display: flex; align-items: center; gap: var(--gap-md); width: 100%; }
 .pagamento-data { color: var(--ink-soft); font-size: var(--font-size-sm); }
 .pagamento-importo { flex: 1; font-size: var(--font-size-md); color: var(--ink); }

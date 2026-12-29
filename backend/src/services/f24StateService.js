@@ -145,7 +145,7 @@ export async function creaF24DaPianoConCompensazione(scadenza, tipo, annoFiscale
 
   // Clona i crediti con campo _residuoDisp per uso interno (consumato progressivamente).
   const creditiClone = credDisp.map((c) => ({ ...c, _residuoDisp: c.residuo }));
-  const { righeDebito, righeCredito, totaleNetto, f24AZero, avvisi } = compensaCrediti(
+  const { righeCredito, f24AZero, avvisi } = compensaCrediti(
     scadenza.righe ?? [],
     creditiClone,
     regole,
@@ -158,7 +158,8 @@ export async function creaF24DaPianoConCompensazione(scadenza, tipo, annoFiscale
     tipo: tipo ?? scadenza.tipo ?? '',
     dataPagamento: scadenza.data,
     stato: 'da_pagare',
-    righe: [...righeDebito, ...righeCredito.map((r) => ({ ...r, importo: -r.importo }))],
+    // Debiti per intero più i crediti in negativo: la somma delle righe è il saldo da pagare.
+    righe: [...(scadenza.righe ?? []), ...righeCredito.map((r) => ({ ...r, importo: -r.importo }))],
     avvisiCompensazione: avvisi.length ? avvisi : undefined,
     f24AZero,
     annullabileEntro: null,
@@ -178,7 +179,9 @@ export async function filtraGiaPresentiInF24(candidati) {
     return !pagati.some((f) => {
       // Solo righe positive (debiti); i crediti compensati non contano nel totale versato.
       const totale = Number(((f.righe ?? []).filter((r) => r.importo > 0).reduce((s, r) => s + r.importo, 0)).toFixed(2));
-      return f.dataPagamento === c.data && totale === c.importo;
+      // Il Cassetto Fiscale può riportare il saldo, al netto dei crediti compensati.
+      const saldo = Number((f.righe ?? []).reduce((s, r) => s + r.importo, 0).toFixed(2));
+      return f.dataPagamento === c.data && (totale === c.importo || saldo === c.importo);
     });
   });
 }

@@ -113,7 +113,7 @@ test('anno successivo non ancora disponibile: usa l\'ultimo confermato con avvis
   assert.equal(r.anno, ANNO);
   assert.equal(r.aggiornate, false);
   assert.equal(r.provvisorie, true);
-  assert.match(r.banner, /2099 non ancora confermate/);
+  assert.equal(r.banner, `Regole 2099 non ancora pubblicate: stime con le regole ${ANNO}.`); // nessun pacchetto 2099: niente da confermare
 });
 
 test('estratto della fonte: testo archiviato, richieste incomplete rifiutate', async () => {

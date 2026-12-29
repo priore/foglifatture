@@ -63,7 +63,7 @@ function svuota() {
       <button v-if="messaggi.length" type="button" class="btn btn-warn" @click="svuota">Nuova conversazione</button>
     </div>
     <div class="card-body">
-      <p class="note-legal">Interroga i tuoi dati in linguaggio naturale. L'assistente legge soltanto: non emette fatture, non modifica dati e non invia nulla. Anagrafica, codice fiscale, IBAN e credenziali non sono accessibili. Le risposte sono indicative, non consulenza fiscale.</p>
+      <p class="note-legal">Interroga i tuoi dati in linguaggio naturale. L'assistente legge soltanto: non emette fatture, non modifica dati e non invia nulla. Legge anche il nome dei clienti sulle fatture. Partita IVA, codice fiscale, indirizzi, email, IBAN e password non gli vengono passati. Le risposte sono indicative, non consulenza fiscale.</p>
 
       <div ref="elenco" class="chat-messaggi" aria-live="polite">
         <div v-for="(m, i) in messaggi" :key="i" :class="['chat-msg', m.ruolo === 'utente' ? 'chat-msg-utente' : 'chat-msg-ai']">
@@ -78,7 +78,7 @@ function svuota() {
       <p v-if="!messaggi.length" class="chat-vuoto chat-guida">Scrivi una domanda o scegli un suggerimento qui sotto.</p>
 
       <form class="chat-form" @submit.prevent="invia()">
-        <input v-model="domanda" type="text" class="chat-input" maxlength="500" placeholder="Es. quali fatture devo ancora incassare?" aria-label="Domanda all'assistente" :disabled="inCorso" />
+        <input v-model="domanda" type="text" class="chat-input" maxlength="500" placeholder="Es. fatture da incassare?" aria-label="Domanda all'assistente" :disabled="inCorso" />
         <button type="submit" class="btn btn-primary" :disabled="inCorso || !domanda.trim()">Invia</button>
       </form>
 
@@ -90,7 +90,7 @@ function svuota() {
     <div v-if="chiediConsenso" class="modal-overlay" @click.self="chiediConsenso = false">
       <div class="modal-box" role="dialog" aria-modal="true">
         <h2>Inviare i dati all'AI?</h2>
-        <p class="note-legal">Per rispondere, l'assistente invia al provider AI configurato i dati fiscali che servono alla domanda (importi, fatture, scadenze F24, bollo, crediti). Anagrafica, codice fiscale, IBAN e credenziali non vengono mai inviati.</p>
+        <p class="note-legal">Per rispondere, l'assistente invia al servizio AI configurato la domanda, gli ultimi 10 messaggi e i dati che servono: totali e imposte stimate, scadenze, F24 con codici tributo, bollo, crediti ed elenco delle fatture con numero, importo, stato e nome del cliente. Partita IVA, codice fiscale, indirizzi, email, IBAN e password dell'archivio non vengono mai inviati. Quello che scrivi nella domanda viene inviato così com'è. «Sì, sempre» vale anche per il suggerimento sui crediti F24 e per la lettura dei file Bitcoin con AI, e si può revocare in Impostazioni → AI.</p>
         <div class="modal-actions">
           <button type="button" class="btn btn-ok" @click="invia({ conferma: true })">Sì, questa volta</button>
           <button type="button" class="btn btn-blue" @click="invia({ conferma: true, ricorda: true })">Sì, sempre</button>

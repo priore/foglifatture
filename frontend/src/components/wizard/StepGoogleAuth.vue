@@ -64,7 +64,7 @@ async function riavvia() {
     <h2>Login</h2>
     <p class="note-legal">
       Login con account Google, consentito solo agli indirizzi email autorizzati. Redirect URI da configurare
-      su <strong>Google Cloud Console</strong> (Credenziali → ID client OAuth 2.0):
+      su <strong>Google Cloud Console</strong> (Google Auth Platform → Clients):
       <code>http://localhost:1969/auth/google/callback</code>.
       Se lasci Client ID/Secret vuoti, il login resta disattivato e si accede direttamente
       all'app (utile per la primissima configurazione).
@@ -102,17 +102,17 @@ async function riavvia() {
       <div class="card-body">
         <ol style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:10px;font-size:.88rem;line-height:1.6">
           <li>Vai su <strong><a href="https://console.cloud.google.com" target="_blank" rel="noopener">console.cloud.google.com</a></strong> e accedi con il tuo account Google personale.</li>
-          <li>In alto a sinistra clicca il selettore progetti → <strong>Nuovo progetto</strong>. Dagli un nome a piacere (es. "Fatturazione") e crealo.</li>
-          <li>Con il progetto selezionato, apri il menu ☰ → <strong>API e servizi</strong> → <strong>Schermata consenso OAuth</strong>.</li>
-          <li>Scegli tipo utente <strong>Esterno</strong> → Crea. Compila nome app, la tua email come contatto, e salva/continua nelle schermate successive (scope e utenti di test si possono lasciare vuoti).</li>
-          <li>Nella sezione <strong>Utenti di test</strong> aggiungi la tua email Gmail (finché l'app resta in modalità "Test" solo le email aggiunte qui possono accedere).</li>
-          <li>Vai su <strong>API e servizi</strong> → <strong>Credenziali</strong> → <strong>Crea credenziali</strong> → <strong>ID client OAuth</strong>.</li>
-          <li>Tipo applicazione: <strong>Applicazione web</strong>. Nome a piacere.</li>
-          <li>In <strong>URI di reindirizzamento autorizzati</strong> aggiungi esattamente:
+          <li>In alto a sinistra apri il selettore dei progetti e crea un nuovo progetto (<strong>New project</strong>), con un nome a piacere (es. "Fatturazione"). Le voci della console possono essere in inglese o cambiare leggermente.</li>
+          <li>Con il progetto selezionato, apri il menu ☰ → <strong>Google Auth Platform</strong> → <strong>Branding</strong> e premi <strong>Get Started</strong> (se è già configurata, passa al punto 5).</li>
+          <li>Compila <strong>App name</strong> e <strong>User support email</strong>; in <strong>Audience</strong> scegli <strong>External</strong>; in <strong>Contact Information</strong> scrivi la tua email; avanza con <strong>Next</strong>, accetta la norma sui dati utente, poi <strong>Continue</strong> e <strong>Create</strong>.</li>
+          <li>Finché l'app è in prova (<strong>Testing</strong>): <strong>Audience</strong> → <strong>Test users</strong> → <strong>Add users</strong> e aggiungi il tuo indirizzo Google.</li>
+          <li>Vai su <strong>Google Auth Platform</strong> → <strong>Clients</strong> → <strong>Create client</strong>.</li>
+          <li>Tipo di applicazione (<strong>Application type</strong>): <strong>Web application</strong>. Nome a piacere.</li>
+          <li>In <strong>Authorized redirect URIs</strong> aggiungi esattamente:
             <div class="badge-mono" style="margin-top:4px;display:inline-block">http://localhost:1969/auth/google/callback</div>
           </li>
-          <li>Clicca <strong>Crea</strong>: Google mostra <strong>Client ID</strong> e <strong>Client secret</strong> in un popup. Copiali subito (il secret non sarà più visibile per intero dopo).</li>
-          <li>Incollali nei campi qui sopra, insieme alla tua email Gmail in "Email autorizzata", e salva: comparirà il pulsante "Riavvia app" per applicare subito le nuove credenziali.</li>
+          <li>Clicca <strong>Create</strong> e copia subito <strong>Client ID</strong> e <strong>Client secret</strong>: il secret viene mostrato solo ora. Se lo perdi, apri il client e usa <strong>Add secret</strong>.</li>
+          <li>Incollali nei campi qui sopra, insieme alla tua email Gmail in "Email autorizzate all'accesso", e salva: comparirà il pulsante "Riavvia app" per applicare subito le nuove credenziali.</li>
         </ol>
       </div>
     </div>

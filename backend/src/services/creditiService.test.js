@@ -95,6 +95,13 @@ test('suggerisciOrdineCrediti: senza autorizzazione né conferma non chiama l\'A
   );
 });
 
+test('suggerisciOrdineCrediti: consenso dato a un testo precedente non vale', async () => {
+  await assert.rejects(
+    suggerisciOrdineCrediti({ config: { ai: { autorizzaDatiFiscali: true } }, scadenze: [] }),
+    (e) => e.codice === 'AUTORIZZAZIONE_RICHIESTA',
+  );
+});
+
 test('creditiConResiduo: le righe a credito negative di un F24 con compensazione consumano il credito', async () => {
   const precedente = DATA_DIR;
   const dir = mkdtempSync(path.join(os.tmpdir(), 'ff-crediti-'));

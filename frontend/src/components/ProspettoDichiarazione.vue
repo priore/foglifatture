@@ -39,7 +39,7 @@ async function copia(c) {
   <div class="pd-quadro">
     <div class="pd-intestazione">
       <span>Regime forfetario · Quadri LM, RR e rigo RX31</span>
-      <span class="pd-periodo">{{ prospetto.modello }} · Periodo d'imposta {{ prospetto.annoImposta }}</span>
+      <span class="pd-periodo">Redditi PF {{ prospetto.annoImposta + 1 }} · Periodo d'imposta {{ prospetto.annoImposta }}</span>
     </div>
 
     <div class="pd-sezioni">

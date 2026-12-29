@@ -180,7 +180,7 @@ async function elimina(r) {
 
     <p class="note-legal">
       Plusvalenze calcolate con metodo LIFO sulle regole {{ anno }}: stima da verificare con il commercialista.
-      <span v-if="regoleProvvisorie" class="badge-fonte" style="color:var(--warn)" title="Regole non confermate o non verificate di recente">provvisorio</span>
+      <span v-if="regoleProvvisorie" class="badge-fonte" style="color:var(--warn)" title="Regole non confermate, non verificate di recente o con valori non ancora definitivi">provvisorio</span>
     </p>
 
     <p v-if="errore" class="avviso-riga avviso-warn" role="alert">{{ errore }}</p>

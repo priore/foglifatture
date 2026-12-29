@@ -318,3 +318,25 @@ test('cliente PA creato dall\'import XML: emissione rifiutata senza consumare nu
     assert.match(x.corpo.dettagli.join(';'), /Pubblica Amministrazione/);
   });
 });
+
+test('import ZIP senza cartella archivio: l\'anteprima lo dice una volta sola', async () => {
+  const { sdi } = (await amb.api('GET', '/api/config')).corpo;
+  const zip = () => file('a.zip', creaZip([{ nome: 'IT01234567890_00001_RC_001.xml', contenuto: Buffer.from('<ns2:RicevutaConsegna/>') }]));
+  const mancante = async () => (await amb.api('POST', '/api/import/zip/anteprima', zip())).corpo.archivioMancante;
+  await amb.api('PUT', '/api/config', { sdi: { ...sdi, percorsoArchivio: '' } });
+  try {
+    assert.equal(await mancante(), true);
+  } finally {
+    await amb.api('PUT', '/api/config', { sdi });
+  }
+  assert.equal(await mancante(), false);
+});
+
+test('import ZIP con una configurazione senza la sezione SDI: l\'anteprima risponde', async () => {
+  await amb.conDatiVuoti(async () => {
+    const { writeJson } = await import('../lib/jsonStore.js');
+    await writeJson('config.json', { fornitore: {} });
+    const r = await amb.api('POST', '/api/import/zip/anteprima', file('a.zip', creaZip([{ nome: 'x_RC_001.xml', contenuto: Buffer.from('<ns2:RicevutaConsegna/>') }])));
+    assert.equal(r.stato, 200, r.testo);
+  });
+});

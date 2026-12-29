@@ -19,7 +19,7 @@ App per chi lavora in regime forfettario, con due funzioni indipendenti:
 - **Timesheet mensile** — registra le ore lavorate giorno per giorno, per uno o più clienti.
 - **Fatturazione elettronica** — genera fatture calcolate da timesheet (ore × tariffa) oppure a importo e descrizione liberi, senza bisogno del timesheet.
 
-Gira sul tuo computer: nessun dato va su internet, nessun abbonamento.
+Gira sul tuo computer: l'archivio resta da te, nessun abbonamento. I dati escono solo per le funzioni che lo richiedono, per esempio PEC o AI ([Privacy](PRIVACY.md)).
 
 Disponibile anche per iPhone e iPad:
 
@@ -57,7 +57,7 @@ Il [manuale utente](https://github.com/priore/foglifatture/wiki) spiega il progr
   - Lettura opzionale dati transazione da blockchain e cambio storico.
   - Colonne dedicate nell'export per il commercialista.
 - **AI applicata al regime forfettario**
-  - Supporto AI per la gestione fiscale, con dati fiscali locali e aggregati, senza inviare dati sensibili a provider esterni.
+  - Supporto AI per la gestione fiscale: i tuoi dati fiscali partono verso il servizio AI solo con il tuo consenso.
   - Spiegazioni in linguaggio semplice dei requisiti dell'aliquota agevolata 5% e dell'art. 7-septies per clienti extra-UE.
   - "Spiega con AI" sulle variazioni delle regole fiscali anno su anno.
   - "Suggerisci ordine con AI" per l'utilizzo dei crediti F24 con motivazione.
@@ -67,12 +67,13 @@ Il [manuale utente](https://github.com/priore/foglifatture/wiki) spiega il progr
   - Importi e codici tributo partono verso l'AI solo dopo consenso esplicito (per richiesta o permanente in Impostazioni → AI).
 - **Chat AI da ogni pagina** (voce «Assistente AI» del menu, pannello laterale):
   - Interroga i tuoi dati in linguaggio naturale senza uscire dall'app, con domande suggerite pronte da cliccare.
-  - Legge gli stessi aggregati del server MCP; sola lettura, mai anagrafica, codice fiscale, IBAN o segreti.
+  - Legge gli stessi dati del server MCP, elenco fatture con nome del cliente compreso.
+  - Sola lettura: non legge dall'archivio partita IVA, codice fiscale, indirizzi, IBAN o segreti.
   - Chiede il consenso prima di inviare dati fiscali al provider AI (per richiesta o permanente).
 - **Server MCP in sola lettura**:
   - Interroga i tuoi dati fiscali da Claude Desktop, Claude Code, ChatGPT o Gemini in linguaggio naturale.
-  - Espone solo aggregati: riepilogo anno, scadenze, F24, bollo trimestrale, crediti, elenco fatture, regole fiscali.
-  - Mai anagrafica, codice fiscale, IBAN o segreti; non può emettere fatture né inviare PEC.
+  - Espone riepilogo anno, scadenze, F24, bollo trimestrale, crediti, regole fiscali ed elenco fatture con nome del cliente.
+  - Mai partita IVA, codice fiscale, indirizzi, IBAN o segreti; non può emettere fatture né inviare PEC.
   - Disattivato di default: si abilita in Impostazioni → AI, con comandi di configurazione pronti da incollare.
 - **Router AI a cascata**
   1. Gemini API
@@ -93,10 +94,11 @@ Il [manuale utente](https://github.com/priore/foglifatture/wiki) spiega il progr
 
 - **Fatturazione elettronica FatturaPA** — XML conforme allo schema ufficiale, validato prima dell'invio.
   - Regime forfettario: `RegimeFiscale RF19`, IVA esente `N2.2`, bollo virtuale sopra soglia.
+  - **Diciture dal 2027** — le fatture con data dal 1 gennaio 2027 usano da sole quelle del D.Lgs. 117/2026 (artt. 234 e 235; per i clienti esteri con natura N2.1 solo il 235).
 - **Fatturazione a importo libero** — anche senza passare dal timesheet, per fatture a corpo o extra.
   - **Cliente «solo fatture»** — importo sempre libero, senza timesheet né tariffa oraria; la voce Timesheet sparisce dal menu se tutti i clienti attivi sono di questo tipo.
 - **Clienti esteri** — gestione IVA automatica per clienti UE e extra-UE.
-  - Inversione contabile N2.1 (art. 7-ter/7-septies DPR 633/72; dal 2027 art. 17/22 D.Lgs. 10/2026).
+  - Natura N2.1: art. 7-ter DPR 633/72 per le aziende (inversione contabile in UE), art. 7-septies per i privati extra-UE; dal 2027 artt. 17 e 22 D.Lgs. 10/2026.
   - XML FatturaPA adattivo: CodiceDestinatario, CAP, IdPaese dal paese del cliente.
   - Scadenze Intrastat trimestrali se iscritto al VIES.
 - **Fatture in valuta estera** — USD, GBP, CHF e altre valute Banca d'Italia; cambio ufficiale recuperato automaticamente e congelato nell'XML FatturaPA.
@@ -115,6 +117,7 @@ Il [manuale utente](https://github.com/priore/foglifatture/wiki) spiega il progr
   - Entra nel saldo e nel quadro RW; il costo di acquisto è facoltativo, con avviso se manca.
   - Se il wallet ha già una giacenza, un popup chiede se sommare o sovrascrivere.
   - Le transazioni importate precedenti alla giacenza sono segnalate come possibili duplicati.
+- **Metodo di ogni incasso** — si indica per ciascuna rata e compare nell'export per il commercialista.
 - **Elimina cliente** — eliminazione definitiva di un cliente senza fatture, note di credito o timesheet compilati; deve restare almeno un cliente attivo.
 - **Nota di credito (TD04)** — storno totale o parziale di una fattura già accettata dallo SDI.
   - Prende il prossimo numero della sequenza, con XML collegato alla fattura stornata, download e invio PEC.
@@ -147,8 +150,10 @@ Il [manuale utente](https://github.com/priore/foglifatture/wiki) spiega il progr
   - Limite personale configurabile per una conferma anticipata.
 - **Regime forfettario avanzato** — flag aliquota agevolata 5% (con verifica automatica dei requisiti d'età dell'attività) e flag ISA per la ripartizione degli acconti (50/50 o 40/60).
 - **Pagina F24** — scadenze, versamenti e crediti:
-  - Bollo trimestrale con rinvii di legge automatici per importi ≤ 5.000 €.
+  - Bollo trimestrale con rinvii di legge automatici: I trimestre, o I e II insieme, sotto 5.000 €.
+  - **Bollo pagato** — ogni trimestre si segna come pagato, con possibilità di annullare.
   - Stima versamenti saldo/acconti imposta e INPS con scadenze calcolate.
+  - **Anno di riferimento INPS** — il versamento indica l'anno a cui si riferisce, usato nelle stime e nel prospetto.
   - Rateizzazione INPS con interessi (D.Lgs. 33/2025).
   - Piano versamenti con stati: da pagare, programmato, pagato, annullato.
   - Righe F24 inserite automaticamente al pagamento.
@@ -209,7 +214,7 @@ Il [manuale utente](https://github.com/priore/foglifatture/wiki) spiega il progr
 
 ## Sicurezza
 
-- Nessuna credenziale hardcoded: chiavi API, secret OAuth e dati PEC vivono solo in `backend/.env` locale, mai versionato né distribuito.
+- Nessuna credenziale hardcoded: password PEC e chiavi API stanno nel portachiavi del sistema operativo; il file locale `backend/.env` non è mai versionato né distribuito.
 - La chiave API Gemini non viene mai esposta al frontend né scritta nei log.
 - Avvio path-indipendente: l'app funziona da qualsiasi cartella, su Mac e Windows.
 - Repository sotto scansione automatica continua:
@@ -219,7 +224,17 @@ Il [manuale utente](https://github.com/priore/foglifatture/wiki) spiega il progr
   - Monitoraggio CVE note (Dependabot).
 - Dettagli completi e canale di segnalazione responsabile: [SECURITY.md](SECURITY.md).
 
-**Trasparenza dati verso servizi AI esterni**: la funzione di lookup codice ATECO e il calcolo di alcune scadenze fiscali con proroga usano un servizio AI esterno (per le scadenze, il primo disponibile nel router AI: Gemini, Claude, Groq o altri). Solo i dati strettamente necessari a quella specifica elaborazione (es. descrizione attività, date di scadenza) vengono inviati al provider — mai l'intero storico fatture/timesheet. La funzione è opzionale e disattivabile.
+**Trasparenza dati verso servizi AI** (dettaglio nella pagina Privacy dell'app):
+- **Con il tuo consenso**, per richiesta o permanente:
+  - Assistente AI: domanda, ultimi messaggi, totali, imposte, scadenze, F24, crediti ed elenco fatture con nome del cliente.
+  - Ordine dei crediti F24: codici tributo, anni, importi e date.
+  - File Bitcoin in formato non riconosciuto: nomi delle colonne e prime righe, con indirizzi e codici sostituiti.
+- **Senza richiesta di consenso**:
+  - CSV della banca con colonne mai viste: solo i nomi delle colonne.
+  - Spiegazioni, fonti fiscali, proroghe ed elenco ATECO: testi di legge e domande fisse, senza dati dell'archivio.
+- **Quali servizi** — il primo disponibile tra quelli del router AI, compresi i programmi a riga di comando già installati e con accesso eseguito.
+  - Ogni servizio si può escludere in Impostazioni → AI.
+  - L'aggiornamento manuale dell'elenco ATECO usa Gemini se la sua chiave è configurata, anche se escluso.
 
 ## Screenshot
 
@@ -237,7 +252,7 @@ Ricavi cumulati, reddito imponibile, proiezione fine anno e distanza dalla sogli
 
 ### Chiedi ai tuoi dati
 
-L'assistente AI risponde in linguaggio naturale su incassi, soglia, scadenze e bollo, leggendo solo aggregati.
+L'assistente AI risponde in linguaggio naturale su incassi, soglia, scadenze e bollo, leggendo i tuoi dati in sola lettura e solo con il tuo consenso.
 
 ![Assistente AI](docs/screenshots/assistente-ai.png)
 
@@ -375,16 +390,37 @@ Tutto qui — non serve altro per iniziare a usarla.
 
 ### Dove sono salvati i miei dati?
 
-Nella cartella `backend/data/` del progetto, in semplici file. Non escono mai dal tuo computer. Fai un backup ogni tanto: in **Impostazioni** trovi la funzione "Esporta storico" che crea una copia cifrata con password, e puoi anche attivare un backup automatico periodico.
+Nella cartella `backend/data/` del progetto, in semplici file. Escono dal tuo computer solo per le funzioni che lo richiedono (per esempio PEC, AI o una cartella cloud scelta da te): vedi [Privacy](PRIVACY.md). Fai un backup ogni tanto: in **Impostazioni** trovi la funzione "Esporta storico" che crea una copia cifrata con password, e puoi anche attivare un backup automatico periodico.
 
 ### Posso proteggere l'accesso con un login?
 
-Sì, è facoltativo. Se non lo configuri, l'app è liberamente accessibile a chiunque abbia accesso al tuo computer/rete locale — va bene per uso personale su un solo Mac. Se vuoi il login con il tuo account Google:
+Sì, è facoltativo. Se non lo configuri, l'app è liberamente accessibile a chiunque abbia accesso al tuo computer/rete locale — va bene per uso personale su un solo Mac. Se vuoi il login con il tuo account Google, si fa tutto dall'app: apri **Impostazioni → Login**.
 
-1. Vai su [Google Cloud Console](https://console.cloud.google.com/) e crea delle credenziali "OAuth 2.0" (è una procedura di Google, gratuita, pensata anche per chi non è sviluppatore — cerca "Credenziali" nel menu).
-2. Come "Redirect URI" indica: `http://localhost:1969/auth/google/callback`.
-3. Apri il file `backend/.env` con un editor di testo qualsiasi (es. TextEdit) e incolla i due codici che Google ti dà (`GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET`), più la tua email in `ALLOWED_EMAIL` (per autorizzarne più di una, separale con una virgola).
-4. Riavvia l'app (`scripts/uninstall.sh` seguito da `scripts/install.sh`, oppure su Windows `.\scripts\uninstall.ps1` seguito da `.\scripts\install.ps1`): da ora potranno entrare solo gli indirizzi autorizzati.
+**1. Ottieni Client ID e Client Secret** (procedura di Google, gratuita; la stessa guida è in fondo al passo «Login»):
+
+1. Vai su [console.cloud.google.com](https://console.cloud.google.com) e accedi con il tuo account Google personale.
+2. Dal selettore dei progetti, in alto a sinistra, crea un nuovo progetto (**New project**) con un nome a piacere (es. "Fatturazione"). Le voci della console possono essere in inglese o cambiare leggermente.
+3. Apri il menu ☰ → **Google Auth Platform** → **Branding** e premi **Get Started** (se è già configurata, passa al punto 5).
+4. Compila **App name** e **User support email**; in **Audience** scegli **External**; in **Contact Information** scrivi la tua email; avanza con **Next**, accetta la norma sui dati utente, poi **Continue** e **Create**.
+5. Finché l'app è in prova (**Testing**): **Audience** → **Test users** → **Add users** e aggiungi il tuo indirizzo Google.
+6. Vai su **Google Auth Platform** → **Clients** → **Create client**.
+7. Come tipo di applicazione (**Application type**) scegli **Web application**.
+8. In **Authorized redirect URIs** aggiungi esattamente `http://localhost:1969/auth/google/callback`.
+9. Premi **Create** e copia subito **Client ID** e **Client secret**: il secret viene mostrato solo ora (se lo perdi, apri il client e usa **Add secret**).
+
+**2. Inseriscili nell'app**, in Impostazioni → Login:
+
+1. Incolla i due codici in **Google Client ID** e **Google Client Secret**.
+2. In **Email autorizzate all'accesso (separate da virgola)** scrivi gli indirizzi che possono entrare. Controllali bene: se sono sbagliati o mancano, dall'app non riuscirai più a entrare.
+3. Premi **Salva credenziali**, poi **Riavvia app**. Su Windows, se l'app non torna disponibile, avviala da PowerShell con `Start-ScheduledTask -TaskName PrioreGroupFatturazione`.
+
+Il Client Secret viene conservato nel portachiavi del sistema operativo: scriverlo nel file `backend/.env` non ha effetto. Se avevi seguito le vecchie istruzioni e l'hai messo lì, inseriscilo di nuovo in Impostazioni → Login (finché non lo fai il login resta disattivato) e poi cancella quella riga dal file.
+
+**3. Verifica che il login sia attivo**
+
+1. Ricarica la pagina: senza accesso i dati non si caricano e compare «Non autenticato».
+2. Scrivi `http://localhost:1969/auth/google` nella barra degli indirizzi del browser ed entra con un account autorizzato.
+3. In Impostazioni → Login, **Stato attuale** deve indicare **Login attivo**.
 
 ### Posso fatturare a più clienti?
 

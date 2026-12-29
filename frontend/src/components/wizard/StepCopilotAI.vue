@@ -123,8 +123,9 @@ function chiudiOtp() {
 }
 
 .otp-modal {
-  background: var(--surface, #1e1e2e);
-  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--ink);
+  border: 1px solid var(--line);
   border-radius: var(--radius, 12px);
   --pad: 32px;
   padding: var(--pad);
@@ -142,8 +143,8 @@ function chiudiOtp() {
   font-weight: 700;
   letter-spacing: .25em;
   font-family: monospace;
-  color: var(--primary, #3b82f6);
-  background: var(--surface-raised, rgba(255,255,255,.06));
+  color: var(--ink);
+  background: var(--ground);
   border-radius: 8px;
   padding: 16px 24px;
   display: inline-block;

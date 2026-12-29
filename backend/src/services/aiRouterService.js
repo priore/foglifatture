@@ -2,7 +2,7 @@
 // in caso di quota esaurita o provider non disponibile. Non solleva mai errore se almeno
 // un provider risponde; solleva solo se tutti i provider tentati falliscono.
 //
-// Ordine di priorità:
+// Ordine di priorità (PROVIDER_AI in lib/informativaAi.js, mostrato anche nell'informativa privacy):
 //   1. Gemini API key (se configurata)
 //   2. agy CLI (Gemini OAuth, se installato e autenticato)
 //   3. GitHub Copilot CLI (gh copilot, se installato e autenticato)
@@ -17,6 +17,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { ambienteCli } from '../lib/ambienteCli.js';
+import { PROVIDER_AI } from '../lib/informativaAi.js';
 import {
   leggiGeminiApiKey, leggiGeminiModello,
   leggiClaudeApiKey, leggiClaudeModello, leggiClaudeWorkspaceId,
@@ -276,6 +277,16 @@ async function chiamaLlmLocale(prompt) {
 
 // ─── Router principale ────────────────────────────────────────────────────────
 
+// Una chiamata per ogni servizio di PROVIDER_AI (ordine e nomi mostrati nella pagina Privacy).
+export const CHIAMATE = {
+  'gemini-api': (prompt, opzioni) => chiamaGeminiApiKey(prompt, { strumenti: opzioni.strumentiGemini }),
+  'agy-cli': (prompt) => chiamaAgyCli(prompt),
+  'gh-copilot': (prompt) => chiamaGhCopilot(prompt),
+  'claude-api': (prompt, opzioni) => chiamaClaudeApiKey(prompt, { strumenti: opzioni.strumentiClaude, maxToken: opzioni.maxTokenClaude }),
+  'groq-api': (prompt, opzioni) => chiamaGroqApiKey(prompt, { reasoningEffort: opzioni.reasoningEffortGroq }),
+  'llm-locale': (prompt) => chiamaLlmLocale(prompt),
+};
+
 // Chiama l'AI con fallback automatico tra provider.
 // Opzioni:
 //   soloApiKey: boolean — salta i provider CLI (utile per prompt che richiedono tool use)
@@ -305,36 +316,9 @@ export async function chiamaAI(prompt, opzioni = {}) {
     }
   }
 
-  let risultato;
-
-  risultato = await tenta('gemini-api', () =>
-    chiamaGeminiApiKey(prompt, { strumenti: opzioni.strumentiGemini }),
-  );
-  if (risultato) return risultato;
-
-  if (!opzioni.soloApiKey) {
-    risultato = await tenta('agy-cli', () => chiamaAgyCli(prompt));
-    if (risultato) return risultato;
-
-    risultato = await tenta('gh-copilot', () => chiamaGhCopilot(prompt));
-    if (risultato) return risultato;
-  }
-
-  risultato = await tenta('claude-api', () =>
-    chiamaClaudeApiKey(prompt, {
-      strumenti: opzioni.strumentiClaude,
-      maxToken: opzioni.maxTokenClaude,
-    }),
-  );
-  if (risultato) return risultato;
-
-  risultato = await tenta('groq-api', () =>
-    chiamaGroqApiKey(prompt, { reasoningEffort: opzioni.reasoningEffortGroq }),
-  );
-  if (risultato) return risultato;
-
-  if (!opzioni.soloApiKey) {
-    risultato = await tenta('llm-locale', () => chiamaLlmLocale(prompt));
+  for (const { id, tipo } of PROVIDER_AI) {
+    if (opzioni.soloApiKey && tipo !== 'api') continue;
+    const risultato = await tenta(id, () => CHIAMATE[id](prompt, opzioni));
     if (risultato) return risultato;
   }
 

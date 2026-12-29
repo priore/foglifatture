@@ -24,6 +24,6 @@ defineProps({
   </div>
   <p class="note-legal" style="margin-top:16px">
     Il backup automatico viene salvato cifrato nella cartella indicata con la cadenza scelta.
-    Per l'esportazione/ripristino manuale (con password inserita al momento, non salvata) vai in "Importa storico".
+    Per l'esportazione/ripristino manuale (con password inserita al momento, non salvata) usa le sezioni «Esporta backup» e «Ripristina backup» di «Importa storico».
   </p>
 </template>

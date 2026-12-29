@@ -14,6 +14,7 @@ import {
   leggiClaudeApiKey, leggiClaudeModello, salvaClaudeModello, leggiClaudeWorkspaceId,
 } from './envService.js';
 import { chiamaAI } from './aiRouterService.js';
+import { METODI_INCASSO } from '../lib/metodiIncasso.js';
 import { listMesiFatturati, getInvoice, saveInvoice, arricchisciStatoPagamento } from './invoiceService.js';
 
 const FILE_MAPPING = 'pagamentiMappingColonne.json';
@@ -205,6 +206,9 @@ export async function proponiAbbinamenti(movimenti) {
   });
 }
 
+// Metodo proposto per una rata in euro o valuta: quello della fattura. «BTC» no: qui non c'è una transazione BTC.
+const metodoDaFattura = ({ pagamento }) => (pagamento?.modalita !== 'BTC' && Object.hasOwn(METODI_INCASSO, pagamento?.modalita ?? '') ? { metodo: pagamento.modalita } : {});
+
 // Registra un incasso (parziale o totale) in append a pagamenti[] — mai sovrascrittura.
 // dataPagamento sul disco resta il valore grezzo precedente: viene ricalcolato come
 // derivato (ultima rata) solo in lettura via arricchisciStatoPagamento.
@@ -213,7 +217,7 @@ export async function confermaPagamento(anno, mese, clienteId, dataPagamento, im
   if (!fattura) throw new Error('Fattura non trovata');
   if (!Number.isFinite(importo) || importo <= 0) throw new Error('Importo pagamento non valido');
   const arricchita = arricchisciStatoPagamento(fattura);
-  fattura.pagamenti = [...arricchita.pagamenti, { data: dataPagamento, importo }];
+  fattura.pagamenti = [...arricchita.pagamenti, { data: dataPagamento, importo, ...metodoDaFattura(fattura) }];
   await saveInvoice(anno, mese, clienteId, fattura);
   return arricchisciStatoPagamento(fattura);
 }
@@ -264,7 +268,25 @@ export async function confermaPagamentoValuta(anno, mese, clienteId, dataPagamen
     data: dataPagamento,
     importo,
     valuta: { codice, importoValuta, cambio, fonte, dataQuotazione },
+    ...metodoDaFattura(fattura),
   }];
+  await saveInvoice(anno, mese, clienteId, fattura);
+  return arricchisciStatoPagamento(fattura);
+}
+
+// Corregge il metodo di una rata già registrata; vuoto lo toglie (l'export torna a dedurlo).
+export async function impostaMetodoPagamento(anno, mese, clienteId, indice, metodo) {
+  const togli = metodo === undefined || metodo === null || metodo === '';
+  if (!togli && !(typeof metodo === 'string' && Object.hasOwn(METODI_INCASSO, metodo))) throw new Error('Metodo di incasso non valido');
+  const fattura = await getInvoice(anno, mese, clienteId);
+  if (!fattura) throw new Error('Fattura non trovata');
+  const { pagamenti } = arricchisciStatoPagamento(fattura);
+  const rata = pagamenti[indice];
+  if (!rata) throw new Error('Pagamento non trovato');
+  if (rata.btc) throw new Error('Incasso in BTC: il metodo è Bitcoin e non si cambia');
+  if (metodo === 'BTC') throw new Error('Bitcoin si indica solo con «Registra incasso in BTC», che salva la transazione');
+  const { metodo: _precedente, ...resto } = rata;
+  fattura.pagamenti = pagamenti.map((p, i) => (i === indice ? { ...resto, ...(!togli && { metodo }) } : p));
   await saveInvoice(anno, mese, clienteId, fattura);
   return arricchisciStatoPagamento(fattura);
 }

@@ -8,6 +8,7 @@ import { chiamaAI } from './aiRouterService.js';
 import { parseData } from './pagamentiFattureService.js';
 import { riepilogoPerAnno } from './movimentiBtcService.js';
 import { leggiProposte, salvaProposte, txidNoti, nuovoIdImport } from './importBtcService.js';
+import { consensoAiValido } from '../lib/informativaAi.js';
 
 const HEX64 = /^[0-9a-fA-F]{64}$/;
 const RIGHE_CAMPIONE_AI = 8;
@@ -311,7 +312,7 @@ export async function importaDaFile(contenuto, { formato = 'auto', mapping, conf
     return { formato: 'mapping', ...(await salvaDaFile(parseConMapping(righe, mapping), 0, undefined, { formato: 'mapping', nomeFile, ...opz })) };
   }
   // Righe (anche se hashate) e importi vanno al provider AI: stessa autorizzazione della chat (FP-036).
-  if (!config?.ai?.autorizzaDatiFiscali && conferma !== true) {
+  if (!consensoAiValido(config) && conferma !== true) {
     throw Object.assign(new Error('Invio dati fiscali all\'AI non autorizzato'), { codice: 'AUTORIZZAZIONE_RICHIESTA' });
   }
   const { testo } = await ai(promptMapping(righe[0], righe.slice(1)));

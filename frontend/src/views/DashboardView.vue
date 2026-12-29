@@ -300,6 +300,9 @@ function ripristinaLayout() {
         Regole fiscali {{ statoRegoleFiscali.annoDisponibile }} disponibili e non ancora confermate.
         <button class="banner-link-btn" @click="vaiARegole">Vai a Regole fiscali</button>
       </div>
+      <div v-else-if="statoRegoleFiscali?.annoDisponibile && dashboard.anno > statoRegoleFiscali.annoDisponibile" class="banner-regole">
+        Regole {{ dashboard.anno }} non ancora pubblicate: stime con le regole {{ statoRegoleFiscali.annoDisponibile }}.
+      </div>
       <div v-if="statoRegoleFiscali?.proposte > 0" class="banner-regole">
         Proposta di aggiornamento normativo da verificare.
         <button class="banner-link-btn" @click="vaiARegole">Vai a Regole fiscali</button>

@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { registro } from './fontiNormativeService.js';
-import { CAMPI, generaProspettoPdf } from './prospettoDichiarazionePdfService.js';
+import { CAMPI, generaProspettoPdf, intestazioneBozza } from './prospettoDichiarazionePdfService.js';
 import { percorsoModelloPdf } from '../lib/modelloPdf.js';
 
 const regole = JSON.parse(await readFile(path.join(import.meta.dirname, '..', 'data', 'regole', '2026.json'), 'utf-8'));
@@ -29,4 +29,9 @@ test('genera le due pagine del quadro LM', { skip: !existsSync(modello) }, async
     { fornitore: { codiceFiscale: 'RSSMRA80A01H501U' } },
   );
   assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
+});
+
+test('scritta di bozza: nomina il modello verificato solo se l\'anno d\'imposta ne vuole un altro', () => {
+  assert.doesNotMatch(intestazioneBozza({ modello: 'Redditi PF 2026', annoImposta: 2025 }), /Redditi/);
+  assert.match(intestazioneBozza({ modello: 'Redditi PF 2026', annoImposta: 2026 }), /Redditi PF 2027 \(righi verificati su Redditi PF 2026\)/);
 });

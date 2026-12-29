@@ -59,6 +59,27 @@ test('proiettaFatture: nome cliente sì, id/email/P.IVA cliente no', () => {
   assert.ok(!JSON.stringify(out).includes('uuid-cliente'));
 });
 
+// Voci «mai inviato» dell'informativa e del consenso: partita IVA, codice fiscale, indirizzi, email e PEC,
+// codice destinatario, IBAN, password e chiavi.
+test('proiezioni: nessun dato anagrafico o segreto esce da alcun tool', () => {
+  const riservati = {
+    partitaIva: 'R_PIVA', codiceFiscale: 'R_CF', indirizzo: 'R_VIA', cap: 'R_CAP', comune: 'R_COMUNE', email: 'R_EMAIL', emailFattura: 'R_EMAIL2',
+    pec: 'R_PEC', casellaMittente: 'R_CASELLA', codiceDestinatarioSdi: 'R_SDI', iban: 'R_IBAN', password: 'R_PWD', passwordMittente: 'R_PWD2',
+    apiKey: 'R_KEY', token: 'R_TOKEN',
+  };
+  const dato = (extra) => ({ ...riservati, fornitore: riservati, cliente: riservati, ...extra });
+  const uscite = [
+    proiettaRiepilogo(dato({ anno: 2026, cassa: dato({ nonIncassateEmesseAnno: [dato({ residuo: 1 })] }) })),
+    proiettaScadenze([dato({ tipo: 'x' })]),
+    proiettaF24([dato({ id: 'a', righe: [dato({ codice: '1792', importo: 1 })] })]),
+    proiettaBollo(dato({ anno: 2026, scadenze: [dato({ righe: [dato({})] })] })),
+    proiettaCrediti([dato({ codice: '1792', residuo: 1 })]),
+    proiettaFatture([dato({ anno: 2026, mese: 1, numero: '1', clienteId: 'c' })], [dato({ id: 'c', denominazione: 'Acme Srl' })]),
+  ];
+  const testo = JSON.stringify(uscite);
+  for (const valore of Object.values(riservati)) assert.ok(!testo.includes(valore), `uscito: ${valore}`);
+});
+
 test('tools/list restituisce i 7 tool con schema', async () => {
   const r = await gestisciRichiesta({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
   assert.equal(r.result.tools.length, 7);

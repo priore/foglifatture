@@ -23,6 +23,10 @@ const apri = () => ui.vai('/impostazioni?passo=Regole%20fiscali');
 test('regole fiscali: l\'aliquota cripto ha fonte ed estratto come le altre regole', async () => {
   const { page } = ui;
   await apri();
+  // La pagina apre il 2027 (provvisorio, lo dice); le fonti del 2026 si leggono scegliendo l'anno.
+  await page.locator('.notifica-warn', { hasText: 'Regole 2027 provvisorie' }).or(page.getByText('⚠ da confermare')).first().waitFor();
+  await page.getByRole('button', { name: '2026', exact: true }).click();
+  await page.getByRole('heading', { name: 'Anno 2026' }).waitFor();
   const card = page.locator('.card-sezione', { hasText: 'Cripto-attività' });
   const voce = card.locator('.valore-item', { hasText: 'Aliquota plusvalenze (%)' });
   await voce.getByText('33', { exact: true }).waitFor();
@@ -48,5 +52,16 @@ test('regole fiscali: conferma dell\'anno, popup e stato che resta dopo il ricar
   await apri();
   await page.getByText(`✓ Regole ${anno} attive e aggiornate`).waitFor();
   assert.equal((await ui.amb.api('GET', `/api/regole-fiscali/${anno}`)).corpo.aggiornate, true);
+  ui.verificaNessunErrore();
+});
+
+test('regole fiscali: i campi che nessun calcolo legge sono marcati «solo informativo»', async () => {
+  const { page } = ui;
+  await apri();
+  const voce = (card, etichetta) => page.locator('.card-sezione', { hasText: card }).locator('.valore-item', { hasText: etichetta });
+  await voce('Cripto-attività', 'Metodo di costo').getByText('solo informativo: non cambia i calcoli').waitFor();
+  await voce('Imposta di bollo', 'Importo bollo').getByText(/solo informativo: per le fatture vale/).waitFor();
+  assert.equal(await voce('Cripto-attività', 'Aliquota plusvalenze (%)').locator('.valore-informativo').count(), 0);
+  assert.equal(await voce('Rateazione', 'Tasso interesse').locator('.valore-informativo').count(), 0);
   ui.verificaNessunErrore();
 });

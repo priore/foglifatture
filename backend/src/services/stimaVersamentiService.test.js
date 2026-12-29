@@ -1,6 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { rateizzaScadenza, applicaMaggiorazioneRighe, maxRateConsentite, righeCripto } from './stimaVersamentiService.js';
+import { readFile } from 'node:fs/promises';
+import { rateizzaScadenza, applicaMaggiorazioneRighe, maxRateConsentite, righeCripto, primaRataDaUnire } from './stimaVersamentiService.js';
+import { accontoNonDovuto } from './forfettarioService.js';
 
 const regole = {
   codiciTributo: { interessiRateazione: '1668' },
@@ -234,20 +236,20 @@ describe('righeCripto', () => {
   });
 
   it('IVCA: saldo 1727 meno acconti versati, acconti 1728 (40%) e 1729 (60%) per anno+1', () => {
-    const r = righeCripto({ ...base, plusvalenze: null, ivca: ivca(100), accontiVersati: 30 });
-    assert.deepEqual(r.saldo.map((x) => [x.codice, x.annoRiferimento, x.importo]), [['1727', 2026, 70], ['1728', 2027, 40]]);
-    assert.deepEqual(r.novembre.map((x) => [x.codice, x.annoRiferimento, x.importo]), [['1729', 2027, 60]]);
+    const r = righeCripto({ ...base, plusvalenze: null, ivca: ivca(1000), accontiVersati: 300 });
+    assert.deepEqual(r.saldo.map((x) => [x.codice, x.annoRiferimento, x.importo]), [['1727', 2026, 700], ['1728', 2027, 400]]);
+    assert.deepEqual(r.novembre.map((x) => [x.codice, x.annoRiferimento, x.importo]), [['1729', 2027, 600]]);
   });
 
   it('rateazione 0101 su 1727 e 1728 (Ris. AdE 10/E 2024), non su 1715 e 1729', () => {
-    const r = righeCripto({ ...base, ivca: ivca(100), accontiVersati: 30 });
+    const r = righeCripto({ ...base, ivca: ivca(1000), accontiVersati: 300 });
     const rate = Object.fromEntries([...r.saldo, ...r.novembre].map((x) => [x.codice, x.rateazione]));
     assert.deepEqual(rate, { 1715: undefined, 1727: '0101', 1728: '0101', 1729: undefined });
   });
 
   it('acconti non registrati: stima dall\'anno precedente con avviso', () => {
-    const r = righeCripto({ ...base, plusvalenze: null, ivca: ivca(100), ivcaNm1: ivca(40), accontiVersati: null });
-    assert.equal(r.saldo[0].importo, 60);
+    const r = righeCripto({ ...base, plusvalenze: null, ivca: ivca(1000), ivcaNm1: ivca(400), accontiVersati: null });
+    assert.equal(r.saldo[0].importo, 600);
     assert.ok(r.avvisi.some((a) => a.includes('stima')));
   });
 
@@ -255,6 +257,15 @@ describe('righeCripto', () => {
     const r = righeCripto({ ...base, plusvalenze: null, ivca: ivca(20), accontiVersati: 50 });
     assert.equal(r.saldo.some((x) => x.codice === '1727'), false);
     assert.equal(r.crediti[0].importo, 30);
+  });
+
+  it('IVCA: anno aperto, acconti stimati o valore al 31/12 mancante non danno mai un credito', () => {
+    const conAcconti = { ...base, plusvalenze: null, accontiVersati: 50 };
+    assert.deepEqual(righeCripto({ ...conAcconti, ivca: ivca(20), annoChiuso: false }).crediti, []);
+    assert.deepEqual(righeCripto({ ...conAcconti, ivca: ivca(0, { mancaValoreMercato: true }) }).crediti, []);
+    const stimati = righeCripto({ ...base, plusvalenze: null, ivca: ivca(200), ivcaNm1: ivca(500), accontiVersati: null });
+    assert.deepEqual(stimati.crediti, []);
+    assert.ok(stimati.avvisi.some((a) => a.includes('300,00 € solo stimati')));
   });
 
   it('IVCA sotto soglia (impostaDaVersare 0): nessuna riga', () => {
@@ -270,5 +281,66 @@ describe('righeCripto', () => {
   it('senza movimenti cripto: nessuna riga né avviso', () => {
     const r = righeCripto({ ...base, plusvalenze: { applicabile: true, imposta: 0 }, ivca: null, accontiVersati: null });
     assert.deepEqual([r.saldo, r.novembre, r.avvisi], [[], [], []]);
+  });
+});
+
+describe('soglie degli acconti', () => {
+  it('acconto non dovuto solo sotto 52 €, sull\'importo arrotondato all\'euro', () => {
+    assert.deepEqual([51.49, 51.5, 52, 103].map((n) => accontoNonDovuto(n, {})), [true, false, false, false]);
+  });
+
+  it('unica soluzione se la prima rata, al centesimo, non supera 103 €', () => {
+    assert.deepEqual([257.51, 257.52].map((n) => primaRataDaUnire(n, 40, 103)), [true, false]); // 103,00 e 103,01
+    assert.deepEqual([206, 206.02].map((n) => primaRataDaUnire(n, 50, 103)), [true, false]);
+  });
+
+  const codici = { ivcaSaldo: '1727', ivcaAccontoI: '1728', ivcaAccontoII: '1729' };
+  const cripto = (imposta, extra = {}) => righeCripto({ anno: 2026, codici, ivca: { impostaDaVersare: imposta }, accontiVersati: imposta, ...extra });
+  const acconti = (r) => [...r.saldo, ...r.novembre].filter((x) => x.codice !== '1727').map((x) => [x.codice, x.importo]);
+
+  it('IVCA 1728/1729: stesse soglie', () => {
+    assert.deepEqual(acconti(cripto(51)), []);
+    assert.deepEqual(acconti(cripto(100)), [['1729', 100]]);
+    assert.deepEqual(acconti(cripto(257)), [['1729', 257]]); // prima rata 102,80
+    assert.deepEqual(acconti(cripto(258)), [['1728', 103], ['1729', 155]]); // prima rata 103,20
+  });
+
+  it('1727 solo se il saldo a debito, in euro interi, supera 12 €', () => {
+    const saldo = (imposta) => cripto(imposta, { accontiVersati: 0 }).saldo.filter((x) => x.codice === '1727').map((x) => x.importo);
+    assert.deepEqual([12, 12.01, 13].map(saldo), [[], [], [13]]);
+    assert.ok(cripto(12, { accontiVersati: 0 }).avvisi.some((a) => a.includes('non superiore a 12 €')));
+  });
+
+  it('acconti stimati dall\'anno prima sotto 52 €: zero', () => {
+    const r = cripto(100, { accontiVersati: null, ivcaNm1: { impostaDaVersare: 51 } });
+    assert.equal(r.saldo.find((x) => x.codice === '1727').importo, 100);
+  });
+});
+
+describe('interessi di rateazione dalle regole (sezione rate)', () => {
+  const sc = { data: '2026-06-30', righe: [
+    { sezione: 'erario', codice: '1792', annoRiferimento: 2025, importo: 60000, descrizione: 'Saldo' },
+    { sezione: 'inps', codice: 'PXX', annoRiferimento: 2025, importo: 30000, descrizione: 'Saldo INPS' },
+  ] };
+  const piano = (rate, n = 7) => rateizzaScadenza(sc, n, { ...regole, ...(rate ? { rate } : {}) }, config);
+
+  it('pacchetto 2026: importi identici alle costanti di legge, per ogni numero di rate', async () => {
+    const { rate } = JSON.parse(await readFile(new URL('../data/regole/2026.json', import.meta.url), 'utf-8'));
+    for (let n = 2; n <= 7; n++) assert.deepEqual(piano(rate, n), piano(null, n), `${n} rate`);
+  });
+
+  it('valori mancanti, non numerici o fuori intervallo: valgono le costanti', () => {
+    for (const rate of [{}, { tassoInteresseSecondaRata: 0, incrementoRateSuccessive: -1, giorniBase: 0 },
+      { tassoInteresseSecondaRata: 400, incrementoRateSuccessive: 33, giorniBase: 30 },
+      { tassoInteresseSecondaRata: '4', incrementoRateSuccessive: null, giorniBase: NaN }]) {
+      assert.deepEqual(piano(rate), piano(null), JSON.stringify(rate));
+    }
+  });
+
+  it('valori validi diversi cambiano solo gli interessi', () => {
+    const r = piano({ tassoInteresseSecondaRata: 2, incrementoRateSuccessive: 0.17, giorniBase: 360 }, 3);
+    // rata 2: 2 × 16 / 360 = 0,09%; rata 3: 0,09 + 0,17 = 0,26% su 20.000
+    assert.deepEqual(r.map((s) => s.righe.find((x) => x.codice === '1668')?.importo), [undefined, 18, 52]);
+    assert.deepEqual(r.map((s) => s.righe[0].importo), [20000, 20000, 20000]);
   });
 });

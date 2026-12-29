@@ -14,6 +14,7 @@ import StepLocaleLLM from './StepLocaleLLM.vue';
 import StepMcp from './StepMcp.vue';
 import TabbarPassi from '../common/TabbarPassi.vue';
 import { capacita } from '../../composables/useCapacita.js';
+import { consensoAiValido } from '../../../../backend/src/lib/informativaAi.js';
 
 // Mappa scheda → provider interni del router (uno per scheda tranne Gemini che ne ha due)
 const PROVIDER_PER_SCHEDA = {
@@ -47,13 +48,18 @@ const disabilitati = ref(new Set());
 
 // G-AI C.9: consenso permanente all'invio di dati fiscali personali all'AI (default off).
 const autorizzaDatiFiscali = ref(false);
+// Consenso dato a un testo precedente: la casella torna vuota finché non viene spuntata di nuovo.
+const consensoDaRinnovare = ref(false);
 async function salvaAutorizzazione() {
   await api.saveConfig({ ai: { autorizzaDatiFiscali: autorizzaDatiFiscali.value } });
+  consensoDaRinnovare.value = false;
 }
 
 onMounted(async () => {
   try {
-    autorizzaDatiFiscali.value = !!(await api.getConfig()).ai?.autorizzaDatiFiscali;
+    const config = await api.getConfig();
+    autorizzaDatiFiscali.value = consensoAiValido(config);
+    consensoDaRinnovare.value = !!config.ai?.autorizzaDatiFiscali && !autorizzaDatiFiscali.value;
   } catch { /* silenzioso */ }
   try {
     const oauthDati = await api.getOAuthConfig();
@@ -115,9 +121,10 @@ async function verificaStato() {
     <div class="ai-card">
       <div style="display:flex;align-items:center;gap:8px">
         <input id="autorizza-dati-fiscali-ai" type="checkbox" class="checkbox-app" v-model="autorizzaDatiFiscali" @change="salvaAutorizzazione">
-        <label for="autorizza-dati-fiscali-ai" style="margin:0">Consenti l'invio all'AI di importi e codici tributo</label>
+        <label for="autorizza-dati-fiscali-ai" style="margin:0">Consenti l'invio all'AI di importi, codici tributo ed elenco fatture con il nome del cliente</label>
       </div>
-      <small class="note-legal" style="margin-top:6px;display:block">Usato dal suggerimento d'ordine dei crediti F24. Se disattivo, l'app chiede conferma a ogni richiesta.</small>
+      <p v-if="consensoDaRinnovare" class="note-legal consenso-da-rinnovare" role="alert">Il testo del consenso è cambiato: i dati inviati sono più di quelli descritti prima. Finché non spunti di nuovo la casella, l'app torna a chiedere conferma a ogni richiesta.</p>
+      <small class="note-legal" style="margin-top:6px;display:block">Vale per l'assistente AI (domanda, ultimi 10 messaggi, totali, scadenze, F24, bollo, crediti e fatture), per il suggerimento d'ordine dei crediti F24 e per la lettura con AI dei file Bitcoin non riconosciuti. La spunta è una sola per tutti e tre gli usi; senza la spunta, l'app chiede il consenso ogni volta. Il consenso si può revocare in qualsiasi momento togliendo la spunta: l'app torna a chiedere conferma a ogni richiesta. Dettagli nella pagina <router-link to="/privacy">Privacy</router-link>.</small>
     </div>
 
     <div v-if="capacita.mcp" class="ai-card">
@@ -179,6 +186,7 @@ async function verificaStato() {
 @media (max-width: 800px) {
   .ai-cards { grid-template-columns: 1fr; }
 }
+.consenso-da-rinnovare { margin: var(--gap-sm) 0 0; padding: var(--gap-xsm) var(--gap-md); border-radius: var(--radius-sm); background: var(--warn-bg); color: var(--warn); }
 .ai-card {
   min-width: 0;
   padding: 14px 16px;

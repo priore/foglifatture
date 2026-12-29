@@ -93,6 +93,12 @@ export function roundEuro(x) {
   return Math.round(x);
 }
 
+// Acconto dell'anno dopo: non dovuto se l'imposta di riferimento, in euro interi, è sotto 52 € (L. 190/2014
+// c. 64, che rinvia alle regole IRPEF). Vale anche per l'imposta sulle cripto-attività.
+export function accontoNonDovuto(imposta, regole) {
+  return roundEuro(imposta) < (regole?.acconti?.sogliaNonDovuto ?? 52);
+}
+
 // Acconti INPS GS per N+1: 80% del reddito di N (tetto al massimale) con l'aliquota di N+1
 // (Circ. INPS 8/2026 §4.2). `regoleN1` è il pacchetto regole dell'anno N+1.
 export function accontoInpsAnnoSuccessivo(reddito, regoleN1, altraCopertura = false) {
@@ -190,6 +196,9 @@ function ricaviPerMese(risolteValide) {
   }));
 }
 
+// Soglia annua in vigore: regole fiscali dell'anno, poi configurazione, poi 85.000. Unica per dashboard ed emissione.
+export const sogliaAnnuaVigente = (regole, config) => regole?.forfettario?.sogliaAnnua ?? config.forfettario.sogliaAnnua ?? 85000;
+
 // Stima previsionale della soglia prima di emettere una nuova fattura (FP-028).
 // Funzione pura: non legge dati, lavora solo sui valori passati.
 // Ritorna: { livelloSoglia: 'ok'|'vicino'|'oltre', livelloUscita: 'ok'|'uscitaAnnoSuccessivo'|'uscitaImmediata', livelloLimitePersonale: 'ok'|'vicino'|'oltre' }
@@ -215,7 +224,7 @@ function statoSogliaCompetenza(ricaviCumulati, sogliaAnnua, sogliaUscitaImmediat
 }
 
 export async function calcolaDashboardForfettario(config, { anno = new Date().getFullYear(), meseCorrente = new Date().getMonth() + 1 } = {}) {
-  const { sogliaAnnua, coefficenteRedditivita, dataInizioAttivita, requisitiAliquotaRidotta = false, soggettoIsa = true, limitePersonale = 0,
+  const { coefficenteRedditivita, dataInizioAttivita, requisitiAliquotaRidotta = false, soggettoIsa = true, limitePersonale = 0,
     gestionePrevidenziale = '', altraCoperturaPrevidenziale = false } = config.forfettario;
 
   let sogliaUscitaImmediata = 100000;
@@ -224,6 +233,7 @@ export async function calcolaDashboardForfettario(config, { anno = new Date().ge
     regoleCorrenti = await regoleAnno(anno);
     sogliaUscitaImmediata = regoleCorrenti.forfettario.sogliaUscitaImmediata ?? 100000;
   } catch { /* usa fallback */ }
+  const sogliaAnnua = sogliaAnnuaVigente(regoleCorrenti, config);
 
   const { fatture, mesiFatturati, risolteValide } = await ricaviAnno(anno);
   // L. 662/96 c. 212: la rivalsa INPS addebitata al cliente è compenso a tutti gli effetti.
@@ -278,9 +288,8 @@ export async function calcolaDashboardForfettario(config, { anno = new Date().ge
   const ricaviCassaProiettati = mesiProiezione > 0 ? ricaviCumulatiCassa / mesiProiezione * 12 : 0;
   const baseAccontoProiettata = Math.max(0, ricaviCassaProiettati * coefficenteRedditivita / 100 - contributiDedotti);
   const impostaCassaProiettata = Number((baseAccontoProiettata * aliquota / 100).toFixed(2));
-  const sogliaAcconto = regoleCorrenti?.acconti?.sogliaUnicaSoluzione ?? 103;
   const percentualeAcconto = regoleCorrenti?.acconti?.percentualeAcconto ?? 100;
-  const accontoStimato = impostaCassaProiettata <= sogliaAcconto
+  const accontoStimato = accontoNonDovuto(impostaCassaProiettata, regoleCorrenti)
     ? 0
     : Number((impostaCassaProiettata * percentualeAcconto / 100).toFixed(2));
   const percentualeSogliaCassa = sogliaAnnua > 0 ? Number((ricaviCumulatiCassa / sogliaAnnua * 100).toFixed(1)) : 0;

@@ -194,3 +194,9 @@ test('mancata consegna (MC) e attestazione (AT): la fattura è emessa, la scheda
   const scarto = { invii: [{ ...invii[0], esitoSdi: { stato: 'scartata', tipo: 'NS', data: '2026-05-01T11:00:00Z' } }] };
   assert.equal((await statoSdiFattura(scarto, { fornitore, sdi: { percorsoArchivio: '/percorso/inesistente' } })).stato, 'scartata');
 });
+
+test('FileMetadati scartato (metadato di trasporto)', () => {
+  const result = classificaAllegatoXml('x_MT_001.xml', Buffer.from('<?xml version="1.0"?><ns3:FileMetadati/>', 'utf8'));
+  assert.equal(result.isValido, false);
+  assert.equal(result.motivo, 'metadato-trasporto');
+});

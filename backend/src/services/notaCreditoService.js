@@ -3,10 +3,20 @@
 // storno parziale ripetuto non è gestito. Condivide la sequenza numerica delle fatture.
 import { getInvoice, saveInvoice, prossimoNumeroInSequenza, verificaSequenzaPerEmissione } from './invoiceService.js';
 import { registraNumero } from './numerazioneService.js';
+import { eDataIso } from '../lib/diciture.js';
+import { trattamentoEsteroAllaData } from './clienteEsteroService.js';
 
 // Dati nel formato atteso da generaXmlFatturaPA/validaDatiFatturaPA per la nota di credito.
 // Bollo e pagamento omessi: la nota non ha scadenza né IBAN, il bollo resta sulla fattura.
-export function fatturaDaNotaCredito(invoice) {
+// Diciture estere: valgono quelle in vigore alla data della nota, non quelle congelate sulla fattura stornata.
+function trattamentoAllaData(trattamento, data, regole) {
+  const { diciture, tuIva } = regole?.clientiEsteri ?? {};
+  if (!trattamento?.causali || !diciture || !tuIva?.diciture || !eDataIso(tuIva.dal) || !eDataIso(data) || data < tuIva.dal) return trattamento;
+  const causali = trattamento.causali.map((c) => tuIva.diciture[Object.keys(diciture).find((k) => diciture[k] === c)] ?? c);
+  return { ...trattamento, causali };
+}
+
+export function fatturaDaNotaCredito(invoice, regole, cliente) {
   const n = invoice.notaCredito;
   return {
     numero: n.numero, data: n.data, descrizione: n.descrizione,
@@ -14,7 +24,10 @@ export function fatturaDaNotaCredito(invoice) {
     rivalsaInps: n.rivalsaInps, bollo: 0, bolloApplicabile: false,
     tipoDocumento: 'TD04',
     fatturaOrigine: { numero: invoice.numero, data: invoice.data },
-    trattamentoEstero: invoice.trattamentoEstero ?? null,
+    // Fatture salvate senza il trattamento estero: si calcola dal cliente alla data della nota.
+    trattamentoEstero: invoice.trattamentoEstero
+      ? trattamentoAllaData(invoice.trattamentoEstero, n.data, regole)
+      : trattamentoEsteroAllaData(cliente, regole, n.data),
     valutaFattura: invoice.valutaFattura ?? null,
   };
 }

@@ -93,3 +93,20 @@ test('nota di credito (TD04, TD08): non importabile come fattura', () => {
     assert.throws(() => importaFatturaDaXml(nc), (e) => e.codice === 'NOTA_CREDITO' && e.message.includes(tipo));
   }
 });
+
+test('rivalsa INPS: letta dalla cassa TC22 (singola o elenco), senza cassa il campo non c’è', () => {
+  const cassa = (tipo, importo) => `<DatiCassaPrevidenziale><TipoCassa>${tipo}</TipoCassa><ImportoContributoCassa>${importo}</ImportoContributoCassa></DatiCassaPrevidenziale>`;
+  const con = (casse) => importaFatturaDaXml(xml(riga('x', '1.00', '100.00', '100.00')).replace('<Data>', `${casse}<Data>`));
+  assert.deepEqual([con(cassa('TC22', '4.00')).rivalsaInps, con(cassa('TC22', '4.00')).imponibile], [4, 100]);
+  assert.equal(con(cassa('TC01', '9.00') + cassa('TC22', '4.00')).rivalsaInps, 4);
+  assert.equal('rivalsaInps' in con(''), false);
+  assert.equal('rivalsaInps' in con(cassa('TC01', '9.00')), false);
+});
+
+test('reimport: ore a precisione piena e descrizione scritta restano', () => {
+  const esistente = { numero: '1', oreTotali: 160 + 20 / 60, tariffaOraria: 33.335, imponibile: 5344.71, descrizione: 'L’attività – 5 €' };
+  const letta = { numero: '1', oreTotali: 160.3333, tariffaOraria: 33.34, imponibile: 5344.71, descrizione: "L'attività - 5 EUR" };
+  const unita = unisciConEsistente(esistente, letta);
+  assert.deepEqual([unita.oreTotali, unita.tariffaOraria, unita.descrizione], [esistente.oreTotali, 33.335, esistente.descrizione]);
+  assert.equal(unisciConEsistente(esistente, { ...letta, oreTotali: 161, descrizione: 'altro' }).oreTotali, 161);
+});

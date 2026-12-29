@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const MODULI = {
+  chat: ['chatRoutes', '../routes/chatRoutes.js'],
   config: ['configRoutes', '../routes/configRoutes.js'],
   timesheet: ['timesheetRoutes', '../routes/timesheetRoutes.js'],
   invoice: ['invoiceRoutes', '../routes/invoiceRoutes.js'],

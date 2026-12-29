@@ -1,7 +1,7 @@
 // node --test — funzioni pure di bolloTrimestrale.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { bolloPerTrimestre, applicaRinviBollo } from './bolloTrimestrale.js';
+import { bolloPerTrimestre, applicaRinviBollo, trimestriDiVersamento } from './bolloTrimestrale.js';
 
 const fatture2026 = [
   { anno: 2026, mese: 1, bolloApplicabile: true,  bollo: 2 },
@@ -60,5 +60,20 @@ describe('applicaRinviBollo', () => {
   it('tutti zero → tutti zero', () => {
     const r = applicaRinviBollo([0, 0, 0, 0], SOGLIA);
     assert.deepEqual(r, [0, 0, 0, 0]);
+  });
+});
+
+describe('trimestriDiVersamento', () => {
+  it('somma I+II entro soglia: il II slitta a novembre anche senza fatture nel I', () => {
+    assert.deepEqual(trimestriDiVersamento([0, 4, 0, 0], 5000), [3, 3, 3, 4]);
+    assert.deepEqual(trimestriDiVersamento([4, 5000, 0, 0], 5000), [2, 2, 3, 4]);
+    assert.deepEqual(trimestriDiVersamento([6000, 4, 0, 0], 5000), [1, 2, 3, 4]);
+  });
+
+  it('5.000 € esatti non si rinviano (la legge dice «inferiore»)', () => {
+    assert.deepEqual(trimestriDiVersamento([5000, 0, 0, 0], 5000), [1, 2, 3, 4]);
+    assert.deepEqual(trimestriDiVersamento([4999.99, 0, 0, 0], 5000), [3, 3, 3, 4]);
+    assert.deepEqual(trimestriDiVersamento([4, 4996, 0, 0], 5000), [2, 2, 3, 4]);
+    assert.deepEqual(trimestriDiVersamento([4, 4995.99, 0, 0], 5000), [3, 3, 3, 4]);
   });
 });

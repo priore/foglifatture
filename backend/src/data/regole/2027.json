@@ -1,0 +1,632 @@
+{
+  "anno": 2027,
+  "verificatoIl": "2026-12-29",
+  "dichiarazione": {
+    "modello": "Redditi PF 2026",
+    "annoImposta": 2025,
+    "modelloPdf": { "id": "pf3-modello-2026", "pagineQuadroLm": [6, 7] },
+    "fonti": {
+      "LM34": {
+        "id": "pf3-istruzioni-2026",
+        "citazione": "Nel rigo LM34, colonna 3 (reddito lordo), va indicato il reddito lordo, dato dalla somma degli importi dei redditi relativi alle singole attività",
+        "riferimento": "Istruzioni Redditi PF 2026 Fasc. 3, quadro LM, rigo LM34",
+        "url": "https://www.agenziaentrate.gov.it/portale/modello-redditi-persone-fisiche-2026/modello-e-istruzioni"
+      },
+      "LM35": {
+        "id": "pf3-istruzioni-2026",
+        "citazione": "Nella colonna 2, deve essere indicato l'importo dei predetti contributi che trova capienza nel reddito",
+        "riferimento": "Istruzioni Redditi PF 2026 Fasc. 3, quadro LM, rigo LM35",
+        "url": "https://www.agenziaentrate.gov.it/portale/modello-redditi-persone-fisiche-2026/modello-e-istruzioni"
+      },
+      "LM39": {
+        "id": "pf3-istruzioni-2026",
+        "citazione": "Nel rigo LM39 (imposta sostitutiva), va indicata l'imposta sostitutiva pari al 15 per cento",
+        "riferimento": "Istruzioni Redditi PF 2026 Fasc. 3, quadro LM, rigo LM39",
+        "url": "https://www.agenziaentrate.gov.it/portale/modello-redditi-persone-fisiche-2026/modello-e-istruzioni"
+      },
+      "LM45": {
+        "id": "pf3-istruzioni-2026",
+        "citazione": "ovvero con codice tributo 1790 e 1791 (nel caso di adesione al regime forfetario)",
+        "riferimento": "Istruzioni Redditi PF 2026 Fasc. 3, quadro LM, rigo LM45",
+        "url": "https://www.agenziaentrate.gov.it/portale/modello-redditi-persone-fisiche-2026/modello-e-istruzioni"
+      },
+      "LM46": {
+        "id": "pf3-istruzioni-2026",
+        "citazione": "Se il risultato è positivo, tale importo va indicato nel rigo LM46, colonna 1 (imposta a debito) e riportato nel rigo RX31, colonna 1",
+        "riferimento": "Istruzioni Redditi PF 2026 Fasc. 3, quadro LM, righi LM46-LM47 e RX31",
+        "url": "https://www.agenziaentrate.gov.it/portale/modello-redditi-persone-fisiche-2026/modello-e-istruzioni"
+      },
+      "RR5": {
+        "id": "pf2-istruzioni-2026-rr",
+        "citazione": "a colonna 16, inserire gli importi versati in acconto con il mod. F24 per il periodo di imposta 2025",
+        "riferimento": "Istruzioni Redditi PF 2026 Fasc. 2, quadro RR sez. II, rigo RR5",
+        "url": "https://www.agenziaentrate.gov.it/portale/modello-redditi-persone-fisiche-2026/modello-e-istruzioni"
+      }
+    },
+    "righi": {
+      "LM22.1": "Codice attività (ATECO 2007)",
+      "LM22.2": "Coefficiente di redditività",
+      "LM22.3": "Ricavi e compensi percepiti",
+      "LM22.5": "Reddito dell'attività",
+      "LM22.6": "Forma di esercizio (1 impresa, 2 lavoro autonomo)",
+      "LM34.2": "Reddito lordo soggetto a Gestione separata autonomi",
+      "LM34.3": "Reddito lordo",
+      "LM35.1": "Contributi previdenziali versati nell'anno",
+      "LM35.2": "Contributi che trovano capienza nel reddito",
+      "LM36": "Reddito netto",
+      "LM37.5": "Perdite pregresse",
+      "LM38": "Reddito al netto delle perdite",
+      "LM39": "Imposta sostitutiva",
+      "LM40": "Crediti d'imposta",
+      "LM42": "Differenza",
+      "LM43": "Eccedenza d'imposta della precedente dichiarazione",
+      "LM44": "Eccedenza precedente compensata in F24",
+      "LM45.2": "Acconti versati (codici 1790 e 1791)",
+      "LM46.1": "Imposta a debito",
+      "LM47.1": "Imposta a credito",
+      "LM49": "Eccedenza contributi deducibile dal reddito complessivo",
+      "RR5.2": "Reddito percepito (codice 1)",
+      "RR5.11": "Reddito imponibile previdenziale",
+      "RR5.14": "Codice aliquota",
+      "RR5.15": "Contributo dovuto",
+      "RR5.16": "Acconti versati con F24",
+      "RR7": "Contributo a debito",
+      "RR8.1": "Contributo a credito",
+      "RX31.1": "Imposta sostitutiva a debito",
+      "RX31.2": "Imposta sostitutiva a credito"
+    }
+  },
+  "daConfermare": [
+    {
+      "campo": "inpsGestioneSeparata.aliquota",
+      "motivo": "aliquote e massimale INPS 2027 non ancora pubblicati (si usano quelli 2026)"
+    },
+    {
+      "campo": "inpsGestioneSeparata.aliquotaAltreAttivita",
+      "motivo": "aliquote e massimale INPS 2027 non ancora pubblicati (si usano quelli 2026)"
+    },
+    {
+      "campo": "inpsGestioneSeparata.massimale",
+      "motivo": "aliquote e massimale INPS 2027 non ancora pubblicati (si usano quelli 2026)"
+    },
+    {
+      "campo": "forfettario.sogliaAnnua",
+      "motivo": "soglie di ricavi in attesa della legge di bilancio 2027 in Gazzetta Ufficiale"
+    },
+    {
+      "campo": "forfettario.sogliaUscitaImmediata",
+      "motivo": "soglie di ricavi in attesa della legge di bilancio 2027 in Gazzetta Ufficiale"
+    },
+    {
+      "campo": "codiciTributo",
+      "motivo": "codici tributo, causali INPS e altri dettagli non ancora riverificati per il 2027"
+    },
+    {
+      "campo": "causaliInps",
+      "motivo": "codici tributo, causali INPS e altri dettagli non ancora riverificati per il 2027"
+    },
+    {
+      "campo": "bollo.codiciTributo",
+      "motivo": "codici tributo, causali INPS e altri dettagli non ancora riverificati per il 2027"
+    },
+    {
+      "campo": "cripto.codiciTributo",
+      "motivo": "codici tributo, causali INPS e altri dettagli non ancora riverificati per il 2027"
+    },
+    {
+      "campo": "cripto.metodoCosto",
+      "motivo": "codici tributo, causali INPS e altri dettagli non ancora riverificati per il 2027"
+    },
+    {
+      "campo": "rate.incrementoRateSuccessive",
+      "motivo": "codici tributo, causali INPS e altri dettagli non ancora riverificati per il 2027"
+    },
+    {
+      "campo": "rate.giorniBase",
+      "motivo": "codici tributo, causali INPS e altri dettagli non ancora riverificati per il 2027"
+    },
+    {
+      "campo": "rate.mesiCommerciali",
+      "motivo": "codici tributo, causali INPS e altri dettagli non ancora riverificati per il 2027"
+    },
+    {
+      "campo": "compensazione.verticaleEsenteVisto",
+      "motivo": "codici tributo, causali INPS e altri dettagli non ancora riverificati per il 2027"
+    },
+    {
+      "campo": "clientiEsteri.paesiUe",
+      "motivo": "codici tributo, causali INPS e altri dettagli non ancora riverificati per il 2027"
+    },
+    {
+      "campo": "clientiEsteri.scadenzaIntrastatTrimestre",
+      "motivo": "codici tributo, causali INPS e altri dettagli non ancora riverificati per il 2027"
+    },
+    { "campo": "dichiarazione", "motivo": "modello Redditi PF 2027 non ancora pubblicato (righi del modello 2026)" }
+  ],
+  "forfettario": {
+    "sogliaAnnua": 85000,
+    "sogliaUscitaImmediata": 100000,
+    "aliquotaOrdinaria": 15,
+    "aliquotaRidotta": 5,
+    "anniAliquotaRidotta": 5,
+    "coefficienteRedditivitaDefault": 78,
+    "fonti": {
+      "sogliaAnnua": {
+        "id": "dlgs117-2026",
+        "citazione": "hanno conseguito ricavi ovvero hanno percepito compensi, ragguagliati ad anno, non superiori a euro 85.000",
+        "riferimento": "D.Lgs. 117/2026 art. 232 c. 1 lett. a)",
+        "url": "https://www.gazzettaufficiale.it/eli/gu/2026/07/03/152/so/26/sg/pdf"
+      },
+      "sogliaUscitaImmediata": {
+        "id": "dlgs117-2026",
+        "citazione": "Il regime forfetario cessa di avere applicazione dall'anno stesso in cui i ricavi o i compensi percepiti sono superiori a euro 100.000",
+        "riferimento": "D.Lgs. 117/2026 art. 238 c. 1",
+        "url": "https://www.gazzettaufficiale.it/eli/gu/2026/07/03/152/so/26/sg/pdf"
+      },
+      "aliquotaOrdinaria": {
+        "id": "dlgs117-2026",
+        "citazione": "pari al 15 per cento",
+        "riferimento": "D.Lgs. 117/2026 art. 235 c. 1",
+        "url": "https://www.gazzettaufficiale.it/eli/gu/2026/07/03/152/so/26/sg/pdf"
+      },
+      "aliquotaRidotta": {
+        "id": "dlgs117-2026",
+        "citazione": "l'aliquota di cui al comma 1 è stabilita nella misura del 5 per cento",
+        "riferimento": "D.Lgs. 117/2026 art. 235 c. 2",
+        "url": "https://www.gazzettaufficiale.it/eli/gu/2026/07/03/152/so/26/sg/pdf"
+      },
+      "anniAliquotaRidotta": {
+        "id": "dlgs117-2026",
+        "citazione": "per il periodo d'imposta in cui l'attività è iniziata e per i quattro successivi",
+        "riferimento": "D.Lgs. 117/2026 art. 235 c. 2",
+        "url": "https://www.gazzettaufficiale.it/eli/gu/2026/07/03/152/so/26/sg/pdf"
+      },
+      "coefficienteRedditivitaDefault": {
+        "id": "dlgs117-2026",
+        "citazione": "professionali, scientifiche, tecniche, sanitarie, di istruzione, servizi finanziari e assicurativi...78%",
+        "riferimento": "D.Lgs. 117/2026 allegato D",
+        "url": "https://www.gazzettaufficiale.it/eli/gu/2026/07/03/152/so/26/sg/pdf"
+      }
+    }
+  },
+  "acconti": {
+    "percentualeAcconto": 100,
+    "ripartizioneSoggettoIsa": {
+      "prima": 50,
+      "seconda": 50
+    },
+    "ripartizioneNoIsa": {
+      "prima": 40,
+      "seconda": 60
+    },
+    "sogliaUnicaSoluzione": 103,
+    "fonti": {
+      "percentualeAcconto": {
+        "id": "dlgs33-2025",
+        "citazione": "un importo pari al 100 per cento dell'imposta relativa al periodo precedente",
+        "riferimento": "D.Lgs. 33/2025 art. 72 c. 1",
+        "url": "https://www.gazzettaufficiale.it/eli/gu/2025/03/26/71/so/8/sg/pdf"
+      },
+      "ripartizioneSoggettoIsa": {
+        "id": "dlgs33-2025",
+        "citazione": "in due rate ciascuna nella misura del 50 per cento",
+        "riferimento": "D.Lgs. 33/2025 art. 72 c. 4",
+        "url": "https://www.gazzettaufficiale.it/eli/gu/2025/03/26/71/so/8/sg/pdf"
+      },
+      "ripartizioneNoIsa": {
+        "id": "dpr435-2001",
+        "citazione": "Il quaranta per cento dell'acconto dovuto è versato alla scadenza della prima rata",
+        "riferimento": "DPR 435/2001 art. 17 c. 3",
+        "url": "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.del.presidente.della.repubblica:2001-11-22;435!vig=2026-01-01~art17"
+      },
+      "sogliaUnicaSoluzione": {
+        "id": "dpr435-2001",
+        "citazione": "non superi euro 103",
+        "riferimento": "DPR 435/2001 art. 17 c. 3",
+        "url": "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.del.presidente.della.repubblica:2001-11-22;435!vig=2026-01-01~art17"
+      }
+    }
+  },
+  "scadenze": {
+    "saldoPrimoAcconto": {
+      "mese": 6,
+      "giorno": 30
+    },
+    "secondoAcconto": {
+      "mese": 11,
+      "giorno": 30
+    },
+    "inpsGestioneSeparata": {
+      "mese": 6,
+      "giorno": 30
+    },
+    "inpsGestioneSeparataSecondo": {
+      "mese": 11,
+      "giorno": 30
+    },
+    "fonti": {
+      "saldoPrimoAcconto": {
+        "id": "dpr435-2001",
+        "citazione": "Il versamento del saldo dovuto con riferimento alla dichiarazione dei redditi ed a quella dell'imposta regionale sulle attività produttive da parte delle persone fisiche ... è effettuato entro il 30 giugno dell'anno di presentazione della dichiarazione stessa",
+        "riferimento": "DPR 435/2001 art. 17 c. 1",
+        "url": "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.del.presidente.della.repubblica:2001-11-22;435!vig=2026-01-01~art17"
+      },
+      "inpsGestioneSeparata": {
+        "id": "dlgs33-2025",
+        "citazione": "sono effettuati entro gli stessi termini previsti per il versamento delle somme dovute in base alla dichiarazione dei redditi",
+        "riferimento": "D.Lgs. 33/2025 art. 8 c. 4",
+        "url": "https://www.gazzettaufficiale.it/eli/gu/2025/03/26/71/so/8/sg/pdf"
+      }
+    }
+  },
+  "rate": {
+    "tassoInteresseSecondaRata": 4,
+    "incrementoRateSuccessive": 0.33,
+    "giorniBase": 360,
+    "mesiCommerciali": 30,
+    "scadenzaMassima": {
+      "mese": 12,
+      "giorno": 16
+    },
+    "fonti": {
+      "tassoInteresse": {
+        "id": "dm21-05-2009",
+        "citazione": "Gli interessi per i pagamenti rateali, previsti dall'art. 20 del decreto legislativo 9 luglio 1997, n. 241, sono dovuti nella misura del 4 per cento annuo",
+        "riferimento": "DM 21/5/2009 art. 5",
+        "url": "https://www.normattiva.it/uri-res/N2Ls?urn:nir:ministero.dell.economia.e.delle.finanze:decreto:2009-05-21!vig=2026-01-01~art5"
+      },
+      "normativa": {
+        "id": "dlgs33-2025",
+        "citazione": "il pagamento deve essere completato entro il 16 dicembre dello stesso anno di presentazione della dichiarazione o della denuncia",
+        "riferimento": "D.Lgs. 33/2025 art. 10",
+        "url": "https://www.gazzettaufficiale.it/eli/gu/2025/03/26/71/so/8/sg/pdf"
+      }
+    }
+  },
+  "inpsGestioneSeparata": {
+    "aliquota": 26.07,
+    "aliquotaAltreAttivita": 24,
+    "massimale": 122295,
+    "rivalsaAliquota": 4,
+    "fonti": {
+      "rivalsaAliquota": {
+        "id": "l662-1996",
+        "citazione": "hanno titolo ad addebitare ai committenti, con effetto dal 26 settembre 1996, in via definitiva, una percentuale nella misura del 4 per cento dei compensi lordi",
+        "riferimento": "L. 662/96 art. 1 c. 212",
+        "url": "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:legge:1996-12-23;662!vig=2026-01-01~art1"
+      },
+      "aliquota": {
+        "id": "circ-inps-8-2026",
+        "citazione": "l'aliquota contributiva per i soggetti non pensionati e non iscritti ad altra forma pensionistica obbligatoria è pari al 26,07 per cento",
+        "riferimento": "Circ. INPS 8/2026 §2.1 — valore 2026, usato come stima per il 2027",
+        "url": "https://www.inps.it/"
+      },
+      "massimale": {
+        "id": "circ-inps-8-2026",
+        "citazione": "il massimale di reddito previsto dall'articolo 2, comma 18, della legge 8 agosto 1995, n. 335, è pari a 122.295 euro",
+        "riferimento": "Circ. INPS 8/2026 §2.2 — valore 2026, usato come stima per il 2027",
+        "url": "https://www.inps.it/"
+      }
+    }
+  },
+  "bollo": {
+    "importo": 2,
+    "sogliaBolloVirtuale": 77.47,
+    "sogliaRinvio": 5000,
+    "codiciTributo": {
+      "primoTrimestre": "2521",
+      "secondoTrimestre": "2522",
+      "terzoTrimestre": "2523",
+      "quartoTrimestre": "2524"
+    },
+    "scadenze": {
+      "primoTrimestre": {
+        "mese": 5,
+        "giorno": 31
+      },
+      "secondoTrimestre": {
+        "mese": 9,
+        "giorno": 30
+      },
+      "terzoTrimestre": {
+        "mese": 11,
+        "giorno": 30
+      },
+      "quartoTrimestre": {
+        "mese": 2,
+        "giorno": 28,
+        "annoSuccessivo": true
+      }
+    },
+    "fonti": {
+      "importo": {
+        "id": "dlgs123-2025",
+        "citazione": "euro 2,00",
+        "riferimento": "D.Lgs. 123/2025 all. 3, tariffa parte I (fatture, note, conti e simili)",
+        "url": "https://www.gazzettaufficiale.it/eli/gu/2025/08/12/186/so/29/sg/pdf"
+      },
+      "sogliaBolloVirtuale": {
+        "id": "dlgs123-2025",
+        "citazione": "quando la somma non supera euro 77,47",
+        "riferimento": "D.Lgs. 123/2025 all. 3, tariffa parte I (fatture, note, conti e simili)",
+        "url": "https://www.gazzettaufficiale.it/eli/gu/2025/08/12/186/so/29/sg/pdf"
+      },
+      "sogliaRinvio": {
+        "id": "dlgs123-2025",
+        "citazione": "inferiore complessivamente a 5.000 euro",
+        "riferimento": "D.Lgs. 123/2025 art. 152 c. 2",
+        "url": "https://www.gazzettaufficiale.it/eli/gu/2025/08/12/186/so/29/sg/pdf"
+      }
+    }
+  },
+  "codiciTributo": {
+    "impostaSostitutiva": "1790",
+    "impostaSostitutivaAcconto": "1791",
+    "impostaSostitutivaSaldo": "1792",
+    "interessiRateazione": "1668",
+    "interessiRateazioneAcconto": "1669",
+    "bolloFatture": {
+      "1": "2521",
+      "2": "2522",
+      "3": "2523",
+      "4": "2524"
+    },
+    "fonti": {
+      "impostaSostitutiva": {
+        "id": "ade-codici-tributo",
+        "citazione": "codice tributo 1790 — IRPEF — acconto prima rata",
+        "riferimento": "Tabella codici tributo AdE — sezione «Erario»",
+        "url": "https://www.agenziaentrate.gov.it/portale/web/guest/schede/comunicazioni/fatture-e-corrispettivi"
+      }
+    }
+  },
+  "causaliInps": {
+    "ordinaria": "PXX",
+    "aliquotaRidotta": "P10",
+    "rateazioneOrdinaria": "PXXR",
+    "rateazioneRidotta": "P10R",
+    "interessi": "DPPI",
+    "fonti": {
+      "causali": {
+        "id": "scheda-inps-f24-gs",
+        "citazione": "la causale PXX identifica i contributi dovuti alla gestione separata per i lavoratori autonomi",
+        "riferimento": "Scheda INPS «F24 per professionisti iscritti alla Gestione Separata»",
+        "url": "https://www.inps.it/"
+      }
+    }
+  },
+  "fatturaPa": {
+    "codiciNaturaIva": {
+      "forfettario": "N2.2",
+      "invertContabile": "N2.1",
+      "nonSoggetta": "N2.1"
+    },
+    "fonti": {
+      "naturaForFettario": {
+        "id": "specifiche-fatturapa-1-9-1",
+        "citazione": "N2.2 — Non soggette — altri casi",
+        "riferimento": "Specifiche tecniche FatturaPA 1.9.1, Allegato A",
+        "url": "https://www.fatturapa.gov.it/it/norme-e-regole/"
+      }
+    }
+  },
+  "clientiEsteri": {
+    "paesiUe": [
+      "AT",
+      "BE",
+      "BG",
+      "CY",
+      "CZ",
+      "DE",
+      "DK",
+      "EE",
+      "ES",
+      "FI",
+      "FR",
+      "GR",
+      "HR",
+      "HU",
+      "IE",
+      "IT",
+      "LT",
+      "LU",
+      "LV",
+      "MT",
+      "NL",
+      "PL",
+      "PT",
+      "RO",
+      "SE",
+      "SI",
+      "SK"
+    ],
+    "paesiUeServiziNote": "UK (GB) e Irlanda del Nord (XI) sono extra-UE per i servizi dal 2021 (Brexit).",
+    "scadenzaEmissioneEstero": {
+      "giorni": 15,
+      "descrizione": "Fatture a clienti esteri (UE e extra-UE): emissione entro il 15 del mese successivo all'operazione (DPR 633/72 art. 21 c. 4)."
+    },
+    "scadenzaIntrastatTrimestre": {
+      "giorno": 25,
+      "descrizione": "Elenco riepilogativo Intrastat servizi resi, 25 del mese dopo il trimestre."
+    },
+    "diciture": {
+      "azAziendaUe": "Operazione non soggetta ad IVA ai sensi dell'art. 7-ter del DPR 633/72. Inversione contabile.",
+      "azAziendaExtraUe": "Operazione non soggetta ad IVA ai sensi dell'art. 7-ter del DPR 633/72.",
+      "privExtraUeSepties": "Operazione non soggetta ad IVA ai sensi dell'art. 7-septies del DPR 633/72."
+    },
+    "tuIva": {
+      "dal": "2027-01-01",
+      "descrizione": "Testo unico IVA (D.Lgs. 10/2026), in vigore dal 1 gennaio 2027 al posto di DPR 633/72 e DL 331/93. Concordanza: art. 7-ter -> 17, art. 7-septies -> 22, art. 21 c. 4 lett. c -> 72 c. 4 lett. c, art. 21 c. 6-bis -> 72 c. 7, art. 50 c. 6 DL 331/93 -> 101.",
+      "scadenzaEmissioneEstero": {
+        "giorni": 15,
+        "descrizione": "Fatture a clienti esteri (UE e extra-UE): emissione entro il 15 del mese successivo all'operazione (D.Lgs. 10/2026 art. 72 c. 4 lett. c, d)."
+      },
+      "diciture": {
+        "azAziendaUe": "Operazione non soggetta ad IVA ai sensi dell'art. 17 del D.Lgs. 10/2026. Inversione contabile.",
+        "azAziendaExtraUe": "Operazione non soggetta ad IVA ai sensi dell'art. 17 del D.Lgs. 10/2026.",
+        "privExtraUeSepties": "Operazione non soggetta ad IVA ai sensi dell'art. 22 del D.Lgs. 10/2026."
+      },
+      "fonti": {
+        "art17": {
+          "id": "dlgs10-2026",
+          "citazione": "Le prestazioni di servizi si considerano effettuate nel territorio dello Stato: a) quando sono rese a soggetti passivi stabiliti nel territorio dello Stato",
+          "riferimento": "D.Lgs. 10/2026 art. 17 c. 1 lett. a)",
+          "url": "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.legislativo:2026-01-19;10"
+        },
+        "art22": {
+          "id": "dlgs10-2026",
+          "citazione": "In deroga a quanto stabilito dall'articolo 17, comma 1, lettera b), non si considerano effettuate nel territorio dello Stato le seguenti prestazioni di servizi, quando sono rese a committenti non soggetti passivi domiciliati e residenti fuori dell'Unione europea",
+          "riferimento": "D.Lgs. 10/2026 art. 22 c. 1",
+          "url": "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.legislativo:2026-01-19;10"
+        },
+        "art72c7": {
+          "id": "dlgs10-2026",
+          "citazione": "cessioni di beni e prestazioni di servizi che si considerano effettuate fuori dell'Unione europea, con l'annotazione «operazione non soggetta»",
+          "riferimento": "D.Lgs. 10/2026 art. 72 c. 7 lett. b)",
+          "url": "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.legislativo:2026-01-19;10"
+        },
+        "intrastat": {
+          "id": "dlgs10-2026",
+          "citazione": "per le prestazioni di servizi rese a soggetti passivi stabiliti nel territorio di un altro Stato membro dell'Unione europea non soggette all'imposta ai sensi dell'articolo 17, la fattura è emessa entro il giorno 15 del mese successivo a quello di effettuazione dell'operazione",
+          "riferimento": "D.Lgs. 10/2026 art. 72 c. 4 lett. c)",
+          "url": "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.legislativo:2026-01-19;10"
+        }
+      }
+    },
+    "fonti": {
+      "art7ter": {
+        "id": "dpr633-72",
+        "citazione": "Le prestazioni di servizi si considerano effettuate nel territorio dello Stato: a) quando sono rese a soggetti passivi stabiliti nel territorio dello Stato",
+        "riferimento": "DPR 633/72 art. 7-ter c. 1 lett. a)",
+        "url": "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.del.presidente.della.repubblica:1972-10-26;633!vig=2026-01-01~art7ter"
+      },
+      "art7septies": {
+        "id": "dpr633-72",
+        "citazione": "In deroga a quanto stabilito dall'articolo 7-ter, comma 1, lettera b), non si considerano effettuate nel territorio dello Stato le seguenti prestazioni di servizi, quando sono rese a committenti non soggetti passivi domiciliati e residenti fuori della Comunità",
+        "riferimento": "DPR 633/72 art. 7-septies c. 1",
+        "url": "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.del.presidente.della.repubblica:1972-10-26;633!vig=2026-01-01~art7septies"
+      },
+      "art21c6bis": {
+        "id": "dpr633-72",
+        "citazione": "I soggetti passivi stabiliti nel territorio dello Stato emettono la fattura anche per le tipologie di operazioni sotto elencate quando non sono soggette all'imposta ai sensi degli articoli da 7 a 7-septies",
+        "riferimento": "DPR 633/72 art. 21 c. 6-bis",
+        "url": "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.del.presidente.della.repubblica:1972-10-26;633!vig=2026-01-01~art21"
+      },
+      "intrastat": {
+        "id": "dpr633-72",
+        "citazione": "per le prestazioni di servizi rese a soggetti passivi stabiliti nel territorio di un altro Stato membro dell'Unione europea non soggette all'imposta ai sensi dell'articolo 7-ter, la fattura è emessa entro il giorno 15 del mese successivo a quello di effettuazione dell'operazione",
+        "riferimento": "DPR 633/72 art. 21 c. 4 lett. c",
+        "url": "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.del.presidente.della.repubblica:1972-10-26;633!vig=2026-01-01~art21"
+      }
+    }
+  },
+  "compensazione": {
+    "sogliaOrizzontale": 5000,
+    "limiteAnnuoOrizzontale": 2000000,
+    "sogliaDebitiRuoloBloccante": 50000,
+    "verticaleEsenteVisto": true,
+    "inpsEsenteDalLimite": true,
+    "giornoUtilizzoDopoDichiarazione": 10,
+    "fonti": {
+      "sogliaOrizzontale": {
+        "id": "dlgs33-2025",
+        "citazione": "per importi superiori a 5.000 euro annui, può essere effettuata a partire dal decimo giorno successivo",
+        "riferimento": "D.Lgs. 33/2025 art. 3 c. 1",
+        "url": "https://www.gazzettaufficiale.it/eli/gu/2025/03/26/71/so/8/sg/pdf"
+      },
+      "limiteAnnuoOrizzontale": {
+        "id": "dlgs33-2025",
+        "citazione": "è fissato in 2 milioni di euro per ciascun anno solare",
+        "riferimento": "D.Lgs. 33/2025 art. 3 c. 10",
+        "url": "https://www.gazzettaufficiale.it/eli/gu/2025/03/26/71/so/8/sg/pdf"
+      },
+      "verticaleEsenteVisto": {
+        "id": "ris110e2019",
+        "citazione": "il limite di 5.000 euro, superato il quale scatta l'obbligo di apporre il visto di conformità, è riferibile esclusivamente alla compensazione orizzontale dei crediti e non alla compensazione verticale",
+        "riferimento": "Ris. AdE 110/E/2019 richiamata da Circ. AdE 29/E/2010",
+        "url": "https://www.agenziaentrate.gov.it/portale/web/guest/schede/pagamentieversamenti/f24-ordinario"
+      },
+      "sogliaDebitiRuoloBloccante": {
+        "id": "dlgs33-2025",
+        "citazione": "per importi complessivamente superiori a euro 50.000",
+        "riferimento": "D.Lgs. 33/2025 art. 5 c. 7 (testo vigente dal 7/8/2026)",
+        "url": "https://www.gazzettaufficiale.it/eli/gu/2025/03/26/71/so/8/sg/pdf"
+      }
+    }
+  },
+  "cripto": {
+    "aliquotaPlusvalenze": 33,
+    "franchigia": 0,
+    "aliquotaIvca": 0.2,
+    "riportoMinusvalenze": 4,
+    "metodoCosto": "lifo",
+    "codiciTributo": {
+      "plusvalenzeRegDichiarativo": "1715",
+      "ivcaSaldo": "1727",
+      "ivcaAccontoI": "1728",
+      "ivcaAccontoII": "1729"
+    },
+    "fonti": {
+      "aliquotaPlusvalenze": {
+        "id": "dlgs117-2026",
+        "citazione": "è applicata con l'aliquota del 33 per cento",
+        "riferimento": "D.Lgs. 117/2026 art. 304 c. 7 (il 26% per i token di moneta elettronica in euro non è calcolato)",
+        "url": "https://www.gazzettaufficiale.it/eli/gu/2026/07/03/152/so/26/sg/pdf"
+      },
+      "franchigia": {
+        "id": "dlgs117-2026",
+        "citazione": "le plusvalenze e gli altri proventi realizzati mediante rimborso o cessione a titolo oneroso, permuta o detenzione di cripto-attività, comunque denominate",
+        "riferimento": "D.Lgs. 117/2026 art. 76 c. 1 lett. i) (nessuna soglia)",
+        "url": "https://www.gazzettaufficiale.it/eli/gu/2026/07/03/152/so/26/sg/pdf"
+      },
+      "metodoCosto": {
+        "id": "circ-30e-2023",
+        "citazione": "in caso di pluralità di cripto-attività aventi la medesima denominazione, deve essere assunto come costo o valore di acquisto quello determinato con il metodo L.I.F.O. (last in first out)",
+        "riferimento": "Circ. AdE 30/E del 27/10/2023 §3.2.1, p. 55",
+        "url": "https://www.agenziaentrate.gov.it/portale/documents/20143/5589638/Circolare+criptoattivita+del+27+ottobre+2023.pdf"
+      },
+      "aliquotaIvca": {
+        "id": "dlgs123-2025",
+        "citazione": "nella misura del 2 per mille del valore dei prodotti finanziari",
+        "riferimento": "D.Lgs. 123/2025 art. 168 c. 4",
+        "url": "https://www.gazzettaufficiale.it/eli/gu/2025/08/12/186/so/29/sg/pdf"
+      },
+      "codiciTributo": {
+        "id": "ris-36e-2023-e-10e-2024",
+        "citazione": "codici tributo 1715, 1727, 1728, 1729",
+        "riferimento": "Ris. AdE 36/E del 26/06/2023 e Ris. AdE 10/E del 06/02/2024",
+        "url": "https://www.agenziaentrate.gov.it/portale/documents/20143/5361482/RIS_n_36_del_26_06_2023.pdf"
+      },
+      "costoDocumentato": {
+        "id": "dlgs117-2026",
+        "citazione": "in mancanza il costo è pari a zero",
+        "riferimento": "D.Lgs. 117/2026 art. 77 c. 11",
+        "url": "https://www.gazzettaufficiale.it/eli/gu/2026/07/03/152/so/26/sg/pdf"
+      },
+      "valoreNormale": {
+        "id": "circ-30e-2023",
+        "citazione": "rilevabile sul sito attraverso il quale è avvenuto lo scambio",
+        "riferimento": "Circ. AdE 30/E del 27/10/2023 (valore normale nelle permute); TUIR art. 9 c. 3",
+        "url": "https://www.agenziaentrate.gov.it/portale/documents/20143/5589638/Circolare+criptoattivita+del+27+ottobre+2023.pdf"
+      },
+      "trasferimentiPropri": {
+        "id": "circ-30e-2023",
+        "citazione": "il trasferimento da una tipologia di wallet ad un’altra di proprietà del medesimo contribuente non costituisce una fattispecie fiscalmente rilevante",
+        "riferimento": "Circ. AdE 30/E del 27/10/2023 §2.3.1",
+        "url": "https://www.agenziaentrate.gov.it/portale/documents/20143/5589638/Circolare+criptoattivita+del+27+ottobre+2023.pdf"
+      },
+      "costiInerenti": {
+        "id": "circ-30e-2023",
+        "citazione": "il comma 9-bis non consente di tener conto nella determinazione dei redditi diversi derivanti dalle cripto-attività dei costi inerenti l’acquisto e la cessione",
+        "riferimento": "Circ. AdE 30/E del 27/10/2023 §3.1; TUIR art. 68 c. 9-bis",
+        "url": "https://www.agenziaentrate.gov.it/portale/documents/20143/5589638/Circolare+criptoattivita+del+27+ottobre+2023.pdf"
+      },
+      "riportoMinusvalenze": {
+        "id": "dlgs117-2026",
+        "citazione": "ma non oltre il quarto",
+        "riferimento": "D.Lgs. 117/2026 art. 77 c. 11",
+        "url": "https://www.gazzettaufficiale.it/eli/gu/2026/07/03/152/so/26/sg/pdf"
+      }
+    }
+  }
+}

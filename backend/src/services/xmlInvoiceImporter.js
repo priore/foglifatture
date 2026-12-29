@@ -1,6 +1,7 @@
 // Importazione di una fattura elettronica storica da un file XML FatturaPA già emesso,
 // per popolare l'archivio locale (invoices/) con lo storico pregresso.
 import { XMLParser } from 'fast-xml-parser';
+import { testoXml } from '../lib/testoXml.js';
 
 // parseTagValue spento: numero fattura, progressivo, CAP e partita IVA sono testo (gli zeri contano);
 // gli importi si convertono dove vengono letti.
@@ -57,10 +58,12 @@ export function unisciConEsistente(esistente, letta) {
     ? esistente.invii.map((i) => ({ ...i, progressivoInvio: conZeriDelFile(i.progressivoInvio, letta.invii?.[0]?.progressivoInvio) }))
     : letta.invii;
   const unita = { ...esistente, ...letta, invii };
-  // L'XML porta ore e tariffa con due decimali: se è solo l'arrotondamento di quelle salvate, restano quelle.
+  // L'XML porta ore e tariffa arrotondate: se è solo l'arrotondamento di quelle salvate, restano quelle.
   for (const k of ['oreTotali', 'tariffaOraria']) {
-    if (esistente[k] != null && letta[k] != null && Number(esistente[k].toFixed?.(2)) === letta[k]) unita[k] = esistente[k];
+    if (esistente[k] != null && letta[k] != null && Math.abs(esistente[k] - letta[k]) <= 0.005 + 1e-9) unita[k] = esistente[k];
   }
+  // Nell'XML la descrizione ha i caratteri tipografici sostituiti: resta quella scritta.
+  if (esistente.descrizione && testoXml(esistente.descrizione).trim() === letta.descrizione) unita.descrizione = esistente.descrizione;
   // Fattura a importo manuale: l'XML la scrive come quantità 1 al prezzo dell'imponibile, che non sono ore.
   if (esistente.oreTotali == null && letta.oreTotali === 1 && letta.tariffaOraria === letta.imponibile) {
     unita.oreTotali = esistente.oreTotali;
@@ -101,6 +104,8 @@ export function importaFatturaDaXml(contenutoXml) {
   const compensi = nonN1.length ? nonN1 : linee;
   const imponibile = Number(compensi.reduce((tot, l) => tot + (Number(l.PrezzoTotale) || 0), 0).toFixed(2));
   const unaRiga = linee.length === 1;
+  // Rivalsa INPS (cassa TC22): fuori dalle righe, quindi non si somma due volte all'imponibile.
+  const rivalse = [datiGenerali.DatiCassaPrevidenziale ?? []].flat().filter((c) => c.TipoCassa === 'TC22');
 
   return {
     anno, mese,
@@ -110,6 +115,7 @@ export function importaFatturaDaXml(contenutoXml) {
     oreTotali: unaRiga ? numeroDa(linee[0].Quantita) : null,
     tariffaOraria: unaRiga ? numeroDa(linee[0].PrezzoUnitario) : null,
     imponibile,
+    ...(rivalse.length && { rivalsaInps: Number(rivalse.reduce((tot, c) => tot + numeroDa(c.ImportoContributoCassa), 0).toFixed(2)) }),
     bolloApplicabile: Boolean(datiGenerali.DatiBollo),
     bollo,
     nettoAPagare: Number(datiGenerali.ImportoTotaleDocumento) || 0,

@@ -222,11 +222,11 @@ const uploadZip = multer({ storage: multer.memoryStorage(), limits: { fileSize: 
 importRoutes.post('/zip/anteprima', uploadZip.single('file'), async (req, res) => {
   if (!req.file) return res.status(400).json({ errore: 'Nessun file caricato' });
   try {
-    const { fornitore, clienti } = await getConfig();
+    const { fornitore, clienti, sdi } = await getConfig();
     const clienteDi = (v) => req.body.clienteId || risolviClienteIdDaXml(v.contenuto.toString('utf-8'), clienti);
     const file = segnalaNumeriDuplicati(analizzaZip(req.file.buffer, fornitore?.partitaIva), await numeriInUso(), clienteDi)
       .map(({ nome, tipo, codiceTipo, motivo, anteprima, avviso }) => ({ nome, tipo, codiceTipo, motivo, anteprima, avviso }));
-    res.json({ file });
+    res.json({ file, archivioMancante: !sdi.percorsoArchivio && file.some((v) => v.tipo === 'ricevuta') });
   } catch (err) {
     logger.error('Errore lettura ZIP', { errore: err.message });
     res.status(400).json({ errore: err.message });

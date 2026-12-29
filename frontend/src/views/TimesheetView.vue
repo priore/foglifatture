@@ -18,6 +18,7 @@ import { registraSalva } from '../composables/useScorciatoie.js';
 import { calcolaTotaleMensile, calcolaOreGiorno, decimaleAHHmm, STATI_ASSENZA } from '../composables/useTimeCalculator.js';
 import { esportaPdf, generaPdfBlob } from '../composables/usePdfExport.js';
 import { inviaPdfEmail } from '../composables/useMailto.js';
+import { esitoInvioEmail } from '../composables/useFormati.js';
 import { preparaDatiTimesheet } from '../composables/useTemplateData.js';
 
 const router = useRouter();
@@ -220,9 +221,7 @@ async function inviaEmail() {
     const corpo = `Buongiorno,\n\nin allegato il timesheet relativo al mese di ${String(mese.value).padStart(2, '0')}/${anno.value}.\n\nCordiali saluti.`;
     const emailDest = clienteCorrente.value.email;
     const risultato = await inviaPdfEmail(pdfBlob, nomeFile, emailDest, oggetto, corpo, { tipo: 'timesheet', anno: anno.value, mese: mese.value, clienteId: clienteId.value });
-    esitoEmail.value = risultato.messaggio ?? (risultato.modalita === 'mail-app-mac'
-      ? 'Bozza aperta in Mail con allegato pronto'
-      : 'PDF salvato e rivelato nel file manager: trascinalo nella mail appena aperta');
+    esitoEmail.value = esitoInvioEmail(risultato);
   } catch (err) {
     esitoEmail.value = `Errore: ${err.message}`;
   } finally {

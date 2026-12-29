@@ -4,6 +4,7 @@
 // il modello risponde con un solo oggetto JSON, {"tool","args"} oppure {"risposta"}.
 import { TOOLS, callTool } from './mcpService.js';
 import { chiamaAI } from './aiRouterService.js';
+import { consensoAiValido } from '../lib/informativaAi.js';
 
 const MAX_ITERAZIONI = 5;
 const MAX_MESSAGGI = 10;
@@ -49,7 +50,7 @@ export function estraiAzione(testo) {
 
 export async function chat({ config, messaggi, conferma = false, ai = chiamaAI, esegui = callTool }) {
   // Importi e fatture dei tool finiscono al provider AI: stessa autorizzazione di C.9.
-  if (!config?.ai?.autorizzaDatiFiscali && conferma !== true) {
+  if (!consensoAiValido(config) && conferma !== true) {
     const err = new Error('Invio dati fiscali all\'AI non autorizzato');
     err.codice = 'AUTORIZZAZIONE_RICHIESTA';
     throw err;

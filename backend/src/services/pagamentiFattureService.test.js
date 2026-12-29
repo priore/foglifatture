@@ -23,7 +23,7 @@ mock.module('./invoiceService.js', {
   },
 });
 
-const { fattureAperte, proponiAbbinamenti, confermaPagamento, confermaPagamentoBtc, eliminaPagamento } = await import('./pagamentiFattureService.js');
+const { fattureAperte, proponiAbbinamenti, confermaPagamento, confermaPagamentoBtc, confermaPagamentoValuta, eliminaPagamento, impostaMetodoPagamento } = await import('./pagamentiFattureService.js');
 
 function reset(fixture) {
   fatture.clear();
@@ -240,4 +240,37 @@ test('estraiMovimentiDaCsv: una virgoletta spaiata non fa sparire l\'incasso del
   const { estraiMovimentiDaCsv } = await import('./pagamentiFattureService.js');
   const csv = 'Data;Importo;Causale\n01/02/2026;10,00;"Bonifico Rossi\n02/02/2026;1.500,00;Saldo fattura 7 - monitor 27"\n03/02/2026;30,00;altro';
   assert.deepEqual(estraiMovimentiDaCsv(csv, { colonnaData: 0, colonnaImporto: 1, colonnaDescrizione: 2 }).map((m) => m.importo), [10, 1500, 30]);
+});
+
+const conModalita = (modalita, extra = {}) => ({ anno: 2026, mese: 1, clienteId: 'm', nettoAPagare: 1000, pagamenti: [], ...(modalita && { pagamento: { modalita } }), ...extra });
+
+test('metodo proposto dalla fattura: codice dell\'elenco, mai BTC né codici sconosciuti, anche in valuta', async () => {
+  for (const [modalita, atteso] of [['MP05', 'MP05'], ['MP02', 'MP02'], ['BTC', undefined], ['MP99', undefined], ['toString', undefined], [null, undefined]]) {
+    reset([conModalita(modalita)]);
+    const rata = (await confermaPagamento(2026, 1, 'm', '2026-02-01', 10)).pagamenti[0];
+    assert.equal(rata.metodo, atteso, String(modalita));
+    assert.equal('metodo' in rata, atteso !== undefined);
+  }
+  reset([conModalita('MP19')]);
+  const valuta = await confermaPagamentoValuta(2026, 1, 'm', '2026-02-01', { codiceValuta: 'USD', importoValuta: 11, cambio: 1.1 });
+  assert.equal(valuta.pagamenti[0].metodo, 'MP19');
+});
+
+test('impostaMetodoPagamento: cambia, toglie e rifiuta senza scrivere', async () => {
+  const pagamenti = [{ data: '2026-02-01', importo: 10, metodo: 'MP05' }, { data: '2026-02-02', importo: 20, btc: { txid: 'x' } }];
+  reset([conModalita('MP05', { pagamenti })]);
+  const imposta = (indice, metodo, cliente = 'm') => impostaMetodoPagamento(2026, 1, cliente, indice, metodo);
+  await assert.rejects(imposta(0, 'MP99'), /Metodo di incasso non valido/);
+  for (const metodo of [['MP01'], 0, false, NaN]) await assert.rejects(imposta(0, metodo), /Metodo di incasso non valido/);
+  await assert.rejects(imposta(0, 'MP01', 'assente'), /Fattura non trovata/);
+  await assert.rejects(imposta(5, 'MP01'), /Pagamento non trovato/);
+  await assert.rejects(imposta(1, 'MP01'), /Incasso in BTC/);
+  await assert.rejects(imposta(0, 'BTC'), /Registra incasso in BTC/);
+  assert.equal(fatture.get('2026-1-m').pagamenti, pagamenti);
+  assert.equal((await imposta(0, 'MP01')).pagamenti[0].metodo, 'MP01');
+  for (const vuoto of ['', null, undefined]) {
+    await imposta(0, 'MP02');
+    assert.equal('metodo' in (await imposta(0, vuoto)).pagamenti[0], false);
+  }
+  assert.deepEqual(fatture.get('2026-1-m').pagamenti[1], pagamenti[1]);
 });

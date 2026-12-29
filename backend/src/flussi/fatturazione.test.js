@@ -1,8 +1,9 @@
 // Flusso utente: fatturazione completa (anteprima → emissione → numerazione → XML → invio/esito SDI →
 // rigenerazione → nota di credito → scadenza) con casi normali, limite e imprevisti.
-import { test, before, after } from 'node:test';
+import { test, before, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { creaAmbiente } from './ambiente.js';
+import { generaXmlFatturaPA } from '../services/fatturaPaXmlGenerator.js';
 import { popolaModello, generaFattura, simulaEsitoSdi, compilaTimesheet, CLI, ANNO } from './datiModello.js';
 
 let amb; let m;
@@ -59,6 +60,21 @@ test('cliente estero: diciture del TU IVA solo se la fattura è emessa dal 2027-
   assert.match(nuova.corpo.trattamentoEstero.causali[0], /D\.Lgs\. 10\/2026/);
   const vecchia = await generaFattura(amb, ANNO, 12, CLI.ue, { importo: 100, descrizione: 'x', data: '2026-12-31' });
   assert.match(vecchia.corpo.trattamentoEstero.causali[0], /DPR 633\/72/);
+  // Anche le diciture forfettarie seguono la data della fattura, alla prima stampa come alle successive.
+  // Il download XML rifiuta una data futura: si genera dalla fattura salvata, come fa la route.
+  const xmlDi = (fattura) => generaXmlFatturaPA({ fornitore: {}, cliente: { paese: 'DE' }, fattura: { ...fattura, progressivoInvio: 1 } });
+  const xmlNuova = xmlDi(nuova.corpo);
+  // N2.1: la lett. a) è solo nazionale, l'IVA la dichiara la causale estera.
+  assert.doesNotMatch(xmlNuova, /art\. 234|<Causale><\/Causale>/);
+  assert.match(xmlNuova, /art\. 17 del D\.Lgs\. 10\/2026/);
+  assert.match(xmlNuova, /art\. 235, comma 4/);
+  assert.doesNotMatch(xmlNuova, /190\/2014/);
+  const xmlVecchia = xmlDi(vecchia.corpo);
+  assert.match(xmlVecchia, /art\.1, comma 58, Legge 190\/2014/);
+  assert.doesNotMatch(xmlVecchia, /n\. 117/);
+  // 100 euro: sopra la soglia del bollo, la dicitura segue la data come le altre.
+  assert.match(xmlNuova, /Imposta di bollo assolta ai sensi dell'art\. 6, comma 2, del DM 17 giugno 2014\./);
+  assert.match(xmlVecchia, /d\.p\.r\. 642\/1972/);
 });
 
 test('cliente BTC: clausola di pagamento in BTC congelata sulla fattura', async () => {
@@ -239,4 +255,40 @@ test('elenco documenti per la ricerca: solo identificativi, nessun importo', asy
   assert.ok(r.corpo.every((d) => d.numero && d.numero !== 'undefined'), 'ogni documento ha un numero');
   assert.ok(r.corpo.every((d) => typeof d.anno === 'number' && typeof d.mese === 'number'), 'anno e mese numerici');
   for (const d of r.corpo) assert.deepEqual(Object.keys(d).sort(), ['anno', 'clienteId', 'mese', 'nota', 'numero']);
+});
+
+test('nota di credito di gennaio 2027 su fattura estera del 2026: XML con le diciture del 2027', async () => {
+  // La data futura è rifiutata (00403): l'orologio del server, nello stesso processo, è fermo al 15 gennaio 2027.
+  mock.timers.enable({ apis: ['Date'], now: new Date('2027-01-15T12:00:00Z') });
+  try {
+    const config = (await amb.api('GET', '/api/config')).corpo;
+    config.clienti.find((c) => c.id === CLI.ue).partitaIva = 'DE123456789';
+    assert.equal((await amb.api('PUT', '/api/config', config)).stato, 200);
+    const fattura = await generaFattura(amb, ANNO, 10, CLI.ue, { importo: 100, descrizione: 'x', data: '2026-12-28' });
+    assert.equal(fattura.stato, 200, fattura.testo);
+    await simulaEsitoSdi(amb, ANNO, 10, CLI.ue, 'FFFFF', 'RC');
+    const base = `/api/invoice/${ANNO}/10/${CLI.ue}/nota-credito`;
+    const nota = await amb.api('POST', base, { conferma: true, data: '2027-01-10' });
+    assert.equal(nota.stato, 200, nota.testo);
+    const xml = await amb.api('GET', `${base}/xml`);
+    assert.equal(xml.stato, 200, xml.testo);
+    assert.match(xml.testo, /art\. 17 del D\.Lgs\. 10\/2026/);
+    assert.doesNotMatch(xml.testo, /art\. 234|<Causale><\/Causale>/);
+    assert.match(xml.testo, /art\. 235, comma 4/);
+    assert.doesNotMatch(xml.testo, /190\/2014|633\/72/);
+    assert.doesNotMatch(xml.testo, /Imposta di bollo|DatiBollo/, 'il bollo resta sulla fattura stornata');
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test('anteprima: per il cliente estero porta il trattamento alla data del documento, per l\'italiano null', async () => {
+  const leggi = async (cli, query = '', anno = ANNO) => (await amb.api('GET', `/api/invoice/${anno}/11/${cli}/anteprima${query}`)).corpo;
+  const prima = await leggi(CLI.ue, '?data=2026-12-31');
+  const dopo = await leggi(CLI.ue, '?data=2027-01-01');
+  assert.equal(prima.trattamentoEstero.natura, 'N2.1');
+  assert.match(prima.trattamentoEstero.causali[0], /DPR 633\/72/);
+  assert.doesNotMatch(dopo.trattamentoEstero.causali[0], /DPR 633\/72/);
+  assert.equal((await leggi(CLI.ue)).data, `${ANNO}-11-28`);
+  assert.equal((await leggi(CLI.it, '?data=2027-01-01')).trattamentoEstero, null);
 });

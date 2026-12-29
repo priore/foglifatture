@@ -1,5 +1,5 @@
 <script setup>
-import { formattaEuro } from '../composables/useFormati.js';
+import { formattaEuro, dataIt } from '../composables/useFormati.js';
 import SelectField from '../components/common/SelectField.vue';
 // Import di storico pregresso: timesheet da xls originale (stesso layout del template),
 // fatture da XML FatturaPA già emesse. Azione one-off, indipendente dalla configurazione.
@@ -114,11 +114,13 @@ const analizzandoZip = ref(false);
 const importandoZip = ref(false);
 const erroreAnteprimaZip = ref('');
 const esitoZip = ref('');
+const archivioMancante = ref(false); // senza cartella archivio le ricevute non si possono importare
 const DESCRIZIONE_TIPO_ZIP = { fattura: 'Fattura', ricevuta: 'Ricevuta SDI', ignorato: 'Ignorato' };
 
 async function analizzaZip(files) {
   fileZip.value = files[0] ?? null;
   vociZip.value = [];
+  archivioMancante.value = false;
   esitoZip.value = '';
   erroreAnteprimaZip.value = '';
   if (!fileZip.value) return;
@@ -133,10 +135,11 @@ async function caricaAnteprimaZip() {
   analizzandoZip.value = true;
   erroreAnteprimaZip.value = '';
   try {
-    const { file } = await api.analizzaZip(fileZip.value, clienteIdFattura.value || undefined);
+    const { file, archivioMancante: senzaArchivio } = await api.analizzaZip(fileZip.value, clienteIdFattura.value || undefined);
     if (richiesta !== richiestaAnteprima) return;
     vociZip.value = file;
-    if (primaVolta) selezionatiZip.value = new Set(file.filter(f => f.tipo !== 'ignorato').map(f => f.nome));
+    archivioMancante.value = Boolean(senzaArchivio);
+    if (primaVolta) selezionatiZip.value = new Set(file.filter(f => !nonImportabile(f)).map(f => f.nome));
   } catch (err) {
     if (richiesta !== richiestaAnteprima) return;
     vociZip.value = [];
@@ -145,6 +148,8 @@ async function caricaAnteprimaZip() {
   analizzandoZip.value = false;
 }
 watch(clienteIdFattura, () => { if (fileZip.value) caricaAnteprimaZip(); });
+
+const nonImportabile = (v) => v.tipo === 'ignorato' || (v.tipo === 'ricevuta' && archivioMancante.value);
 
 function alternaZip(nome) {
   const s = new Set(selezionatiZip.value);
@@ -405,14 +410,18 @@ async function riavvia() {
       <div class="card-body" style="display:flex;flex-direction:column;gap:10px">
         <p class="note-legal">Lo ZIP scaricato dal portale Fatture e Corrispettivi si carica così com'è: ogni file è riconosciuto dal contenuto. Vedi l'anteprima, poi importa solo i file scelti. Le ricevute vanno {{ capacita.cartellaLibera ? 'nella cartella archivio SDI' : 'nell\'archivio SDI dell\'app' }}; quelle già presenti non vengono toccate. Il cliente segue la scelta del riquadro sopra.</p>
         <FileDrop accept=".zip" label="Trascina lo ZIP o clicca per sfogliare" label-touch="Tocca per scegliere lo ZIP" :disabled="analizzandoZip || importandoZip" @change="analizzaZip" />
+        <p v-if="archivioMancante" class="note-legal avviso-archivio" role="status" style="color:var(--warn)">
+          Cartella archivio SDI non configurata: le ricevute non si possono importare.
+          <router-link :to="{ path: '/impostazioni', query: { passo: 'PEC' } }">Impostala in Impostazioni → PEC</router-link>, poi ricarica lo ZIP.
+        </p>
         <table v-if="vociZip.length" class="data-table">
           <thead><tr><th></th><th>File</th><th>Tipo</th><th>Dettaglio</th></tr></thead>
           <tbody>
             <tr v-for="v in vociZip" :key="v.nome">
-              <td><input type="checkbox" class="checkbox-app" :checked="selezionatiZip.has(v.nome)" :disabled="v.tipo === 'ignorato'" @change="alternaZip(v.nome)"></td>
-              <td class="cella-descrizione">{{ v.nome }}</td>
+              <td><input type="checkbox" class="checkbox-app" :checked="selezionatiZip.has(v.nome)" :id="`zip-${v.nome}`" :disabled="nonImportabile(v)" @change="alternaZip(v.nome)"></td>
+              <td class="cella-descrizione"><label class="nome-file" :for="`zip-${v.nome}`">{{ v.nome }}</label></td>
               <td>{{ DESCRIZIONE_TIPO_ZIP[v.tipo] }}{{ v.codiceTipo ? ` (${v.codiceTipo})` : '' }}</td>
-              <td>{{ v.anteprima ? `n.${v.anteprima.numero} del ${v.anteprima.data}` : v.motivo || '' }}<span v-if="v.avviso" class="avviso-duplicato"> · ⚠ {{ v.avviso }}: l'emissione di nuove fatture verrebbe bloccata</span></td>
+              <td class="cella-dettaglio">{{ v.anteprima ? `n.${v.anteprima.numero} del ${dataIt(v.anteprima.data)}` : v.motivo || '' }}<span v-if="v.avviso" class="avviso-duplicato"> · ⚠ {{ v.avviso }}: l'emissione di nuove fatture verrebbe bloccata</span></td>
             </tr>
           </tbody>
         </table>
@@ -446,7 +455,7 @@ async function riavvia() {
           <thead><tr><th>Data</th><th>Importo</th><th>Descrizione</th><th>Fattura</th><th></th></tr></thead>
           <tbody>
             <tr v-for="(p, i) in propostePagamenti" :key="i">
-              <td>{{ p.data }}</td>
+              <td>{{ dataIt(p.data) }}</td>
               <td>
                 {{ formattaEuro(p.importo) }}
                 <small v-if="daAccantonare(p.importo, Number(String(p.data).slice(0, 4))) != null" class="note-legal" style="display:block">da accantonare {{ formattaEuro(daAccantonare(p.importo, Number(String(p.data).slice(0, 4)))) }}</small>
@@ -511,4 +520,7 @@ async function riavvia() {
 
 <style scoped>
 .cella-descrizione { max-width: 260px; white-space: normal; word-break: break-word; }
+/* Senza una larghezza minima, su schermi stretti il nome va a capo ogni pochi caratteri. */
+.nome-file { display: inline-block; min-width: min(12rem, 36vw); }
+table.data-table tbody td.cella-dettaglio { white-space: normal; }
 </style>

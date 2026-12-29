@@ -36,6 +36,14 @@ export const CAMPI = {
   'LM49': { p: 1, x: 545.7, y: 310.2 },
 };
 
+// Scritta in testa a ogni pagina. Il modello su cui si scrive è quello verificato nelle regole: se l'anno d'imposta ne
+// vuole un altro, lo si dice.
+export function intestazioneBozza({ modello, annoImposta }) {
+  const base = 'Bozza FogliFatture: verificare i valori prima della dichiarazione';
+  if (!modello || modello === `Redditi PF ${annoImposta + 1}`) return base;
+  return `${base} Redditi PF ${annoImposta + 1} (righi verificati su ${modello})`;
+}
+
 // Restituisce un Buffer con le due pagine del quadro LM compilate.
 export async function generaProspettoPdf(prospetto, config = {}) {
   // Le pagine del modello si incorporano come oggetti isolati: scrivendo direttamente sul loro contenuto
@@ -76,7 +84,7 @@ export async function generaProspettoPdf(prospetto, config = {}) {
   scriviCaselle(pagine[0], '01', 455.5, 14.5, 116.5);
   scriviCaselle(pagine[1], '01', 341.5, 13.8, 34);
   for (const page of pagine) {
-    page.drawText('Bozza FogliFatture: verificare i valori prima della dichiarazione', { x: 40, y: H - 14, size: 8, font, color: rgb(0.7, 0.1, 0.1) });
+    page.drawText(intestazioneBozza(prospetto), { x: 40, y: H - 14, size: 8, font, color: rgb(0.7, 0.1, 0.1) });
   }
   return Buffer.from(await doc.save());
 }

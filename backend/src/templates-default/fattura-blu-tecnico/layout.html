@@ -37,8 +37,8 @@
       <tr class="total"><td>Netto a pagare</td><td>&euro; {{nettoAPagareFormattato}}</td></tr>
     </table>
 
-    <p class="legal">Operazione ex art. 1, commi 54-89, L. 190/2014 — Regime forfetario, non soggetta a ritenuta d'acconto.
-    {{#if bolloApplicabile}}Imposta di bollo assolta in modo virtuale ove applicabile.{{/if}}</p>
+    <p class="legal">{{#if dicitureTestoUnico}}{{#if causaliIvaEstere}}{{#each causaliIvaEstere}}{{this}} {{/each}}{{else}}Operazione senza applicazione dell'IVA ai sensi dell'art. 234, comma 1, lett. a), D.Lgs. 19 giugno 2026, n. 117. {{/if}}Compenso non soggetto a ritenuta d'acconto ai sensi dell'art. 235, comma 4, D.Lgs. 19 giugno 2026, n. 117: il reddito cui le somme afferiscono risulta soggetto a imposta sostitutiva.{{else}}Operazione ex art. 1, commi 54-89, L. 190/2014 — Regime forfetario, non soggetta a ritenuta d'acconto.{{/if}}
+    {{#if bolloApplicabile}}{{#if dicitureTestoUnico}}Imposta di bollo assolta ai sensi dell'art. 6, comma 2, del DM 17 giugno 2014.{{else}}Imposta di bollo assolta in modo virtuale ove applicabile.{{/if}}{{/if}}</p>
 {{#if pagamentoBtc}}
 <p class="legal">{{causaleBtc}}</p>
 {{/if}}

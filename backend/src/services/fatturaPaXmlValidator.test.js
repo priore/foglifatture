@@ -72,3 +72,89 @@ test('campiMancantiFatturaPA: cliente estero non chiede CAP, provincia e codice 
 test('campiMancantiFatturaPA: anagrafica vuota (primo avvio) chiede tutto', () => {
   assert.equal(campiMancantiFatturaPA({ fornitore: {}, cliente: {} }).length, 14);
 });
+
+const errori = (altri) => validaDatiFatturaPA({ fornitore, cliente, fattura, ...altri }).errori.join(';');
+
+test('numero civico: massimo 8 caratteri senza accenti, vuoto ammesso', () => {
+  const messaggio = /Numero civico fornitore: massimo 8 caratteri senza accenti; sposta il resto in Indirizzo/;
+  for (const numeroCivico of ['', '12/B', '12345678']) assert.equal(errori({ fornitore: { ...fornitore, numeroCivico } }), '');
+  for (const numeroCivico of ['123456789', '12°', 'è']) assert.match(errori({ fornitore: { ...fornitore, numeroCivico } }), messaggio);
+});
+
+test('caratteri non ammessi e lunghezze: si controlla il testo come finirà nell’XML', () => {
+  assert.equal(errori({ fattura: { ...fattura, descrizione: 'L’uso di 5 € – “ok”…\nfine' } }), '');
+  assert.match(errori({ cliente: { ...cliente, denominazione: 'Škoda' } }), /Denominazione cliente: il carattere «Š» \(U\+0160\)/);
+  assert.match(errori({ fattura: { ...fattura, pagamentoBtc: true, causaleBtc: 'x ₿' } }), /Causale Bitcoin: il carattere «₿»/);
+  assert.equal(errori({ fattura: { ...fattura, pagamentoBtc: true, causaleBtc: 'x'.repeat(450) } }), '');
+  assert.match(errori({ fattura: { ...fattura, descrizione: '€'.repeat(400) } }), /Descrizione fattura: massimo 1000 caratteri, ora sono 1200/);
+  assert.match(errori({ fornitore: { ...fornitore, denominazione: 'x'.repeat(81) } }), /Denominazione fornitore: massimo 80/);
+  assert.match(errori({ cliente: { ...cliente, indirizzo: 'x'.repeat(61) } }), /Indirizzo cliente: massimo 60/);
+  const pagamento = { modalita: 'MP01', intestatario: 'x'.repeat(201) };
+  assert.match(errori({ fattura: { ...fattura, pagamento } }), /Intestatario del conto: massimo 200/);
+});
+
+test('cliente estero senza trattamento congelato: errore, salvo storico e accettata', () => {
+  const estero = { ...cliente, paese: 'DE' };
+  const messaggio = /Fattura generata senza i dati per clienti esteri: rigenerala/;
+  assert.match(errori({ cliente: estero }), messaggio);
+  assert.equal(errori({ cliente: estero, accettata: true }), '');
+  assert.match(errori({ cliente: estero, fattura: { ...fattura, tipoDocumento: 'TD04' } }), /Nota di credito senza i dati/);
+  assert.equal(errori({ cliente: estero, accettata: true, fattura: { ...fattura, tipoDocumento: 'TD04' } }), '');
+  for (const altro of [{ importataDaStorico: true }, { trattamentoEstero: { estero: true, natura: 'N2.1' } }]) {
+    assert.equal(errori({ cliente: estero, fattura: { ...fattura, ...altro } }), '');
+  }
+});
+
+test('quantità × prezzo fuori tolleranza anche con 8 decimali: bloccata', () => {
+  assert.equal(errori({ fattura: { ...fattura, oreTotali: 2 + 1 / 3, tariffaOraria: 50, imponibile: 116.67 } }), '');
+  assert.match(errori({ fattura: { ...fattura, oreTotali: 2, tariffaOraria: 40, imponibile: 100 } }), /00423/);
+});
+
+test('accettata (download): testi, civico e 00423 non bloccano; senza il flag sì, anche per lo storico importato', () => {
+  const difetti = {
+    fornitore: { ...fornitore, numeroCivico: '123456789' }, cliente: { ...cliente, denominazione: 'Škoda' },
+    fattura: { ...fattura, oreTotali: 0, tariffaOraria: 100, importataDaStorico: true },
+  };
+  assert.equal(errori({ ...difetti, accettata: true }), '');
+  for (const atteso of [/Numero civico/, /Denominazione cliente/, /00423/]) assert.match(errori(difetti), atteso);
+});
+
+test('00423: differenza di 0,01 esatta bloccata, inferiore ammessa', () => {
+  const riga = (tariffaOraria) => errori({ fattura: { ...fattura, oreTotali: 1, tariffaOraria } });
+  assert.match(riga(100.01), /00423/);
+  assert.equal(riga(100.009), '');
+});
+
+test('numero documento: massimo 20 caratteri Basic Latin con almeno una cifra (00425)', () => {
+  for (const numero of ['1', '2026/001 - A', 'x'.repeat(19) + '1']) assert.equal(errori({ fattura: { ...fattura, numero } }), '');
+  for (const numero of ['ABC', 'x'.repeat(20) + '1', '1°']) {
+    assert.match(errori({ fattura: { ...fattura, numero } }), /00425/);
+    assert.equal(errori({ fattura: { ...fattura, numero }, accettata: true }), '');
+  }
+});
+
+test('importi non numerici o negativi: errore, non eccezione', () => {
+  for (const altro of [{ imponibile: '100' }, { imponibile: 'abc' }, { rivalsaInps: '4' }]) {
+    assert.match(errori({ fattura: { ...fattura, ...altro } }), /Imponibile fattura non valido/);
+  }
+  for (const altro of [{ oreTotali: -2, tariffaOraria: -50 }, { oreTotali: 'due' }]) {
+    assert.match(errori({ fattura: { ...fattura, ...altro } }), /Ore o tariffa non valide/);
+  }
+});
+
+test('paese vuoto vale IT; tabulazione nel civico ammessa', () => {
+  assert.equal(errori({ cliente: { ...cliente, paese: '' }, fornitore: { ...fornitore, numeroCivico: '12\tB' } }), '');
+  assert.deepEqual(campiMancantiFatturaPA({ fornitore, cliente: { ...cliente, paese: '' } }), []);
+});
+
+test('accettata con paese vuoto: controlli come prima (cliente estero), nessun CAP o codice richiesto', () => {
+  const vuoto = { denominazione: 'x', partitaIva: 'DE123', indirizzo: 'x', comune: 'x', paese: '' };
+  assert.equal(errori({ cliente: vuoto, accettata: true }), '');
+  assert.match(errori({ cliente: vuoto }), /CAP cliente/);
+});
+
+test('caratteri di controllo: C1 ammessi (XML 1.0 e XSD), C0 diversi da TAB, LF, CR segnalati', () => {
+  const con = (c) => errori({ fattura: { ...fattura, descrizione: `a${c}b` } });
+  for (const c of ['\t', '\n', '\r', '\u007f', '\u0080', '\u0085', '\u009f']) assert.equal(con(c), '');
+  for (const c of ['\u0001', '\u001f']) assert.match(con(c), /Descrizione fattura: il carattere/);
+});

@@ -61,3 +61,7 @@ test('segnalaNumeriDuplicati: nessun avviso sul reimport della stessa fattura, s
   assert.match(avviso([doc], null), /già presente/);
   assert.match(avviso([{ ...doc, numero: '003' }]), /già presente/, 'il reimport rifiuterebbe «3» su «003»');
 });
+
+test('RicevutaImpossibilitaRecapito (flusso tra privati) vale come mancata consegna', () => {
+  assert.equal(classificaFile('x.xml', xml('<ns3:RicevutaImpossibilitaRecapito/>')).codiceTipo, 'MC');
+});

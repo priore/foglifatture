@@ -57,7 +57,7 @@ async function copia(chiave, testo) {
       <label for="mcp-abilitato" style="margin:0">Collega assistenti AI esterni (sola lettura)</label><AiutoTermine termine="mcp" />
     </div>
     <small class="note-legal" style="margin-top:6px;display:block">
-      Dati aggregati su versamenti e fatture leggibili dal tuo client AI. Anagrafica, codice fiscale, IBAN e segreti non vengono mai esposti;
+      Versamenti, scadenze, totali e fatture con il nome del cliente leggibili dal tuo client AI. Partita IVA, codice fiscale, indirizzi, email, IBAN e password non vengono mai esposti;
       il server non può emettere fatture, modificare impostazioni, avviare backup o inviare PEC.
     </small>
 

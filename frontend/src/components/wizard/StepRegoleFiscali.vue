@@ -71,6 +71,14 @@ async function conferma() {
 
 function etichettaCampo(campo) {
   const mappa = {
+    daConfermare: 'Valori da confermare',
+    dichiarazione: 'Righi della dichiarazione',
+    codiciTributo: 'Codici tributo',
+    causaliInps: 'Causali INPS',
+    'bollo.codiciTributo': 'Codici tributo del bollo',
+    'cripto.codiciTributo': 'Codici tributo cripto',
+    'clientiEsteri.paesiUe': 'Paesi UE',
+    'clientiEsteri.scadenzaIntrastatTrimestre': 'Scadenza Intrastat',
     'forfettario.sogliaAnnua': 'Soglia annua',
     'forfettario.sogliaUscitaImmediata': 'Soglia uscita immediata',
     'forfettario.aliquotaOrdinaria': 'Aliquota ordinaria (%)',
@@ -84,7 +92,7 @@ function etichettaCampo(campo) {
     'bollo.sogliaBolloVirtuale': 'Soglia bollo virtuale (€)',
     'bollo.sogliaRinvio': 'Soglia rinvio trimestre (€)',
     'acconti.percentualeAcconto': 'Percentuale acconto (%)',
-    'acconti.sogliaUnicaSoluzione': 'Soglia unica soluzione (€)',
+    'acconti.sogliaUnicaSoluzione': 'Soglia prima rata per unica soluzione (€)',
     'acconti.ripartizioneSoggettoIsa.prima': 'ISA — prima rata (%)',
     'acconti.ripartizioneSoggettoIsa.seconda': 'ISA — seconda rata (%)',
     'acconti.ripartizioneNoIsa.prima': 'No-ISA — prima rata (%)',
@@ -124,8 +132,21 @@ function etichettaCampo(campo) {
   return ultima.replace(/([A-Z])/g, ' $1').replace(/^./, s => s.toUpperCase());
 }
 
+// Campi delle regole che nessun calcolo legge: si mostrano, ma lo si dice.
+const SOLO_INFORMATIVO = 'solo informativo: non cambia i calcoli';
+const BOLLO_DA_IMPOSTAZIONI = 'solo informativo: per le fatture vale il valore in Impostazioni → Fornitore → Fatturazione';
+const CAMPI_INFORMATIVI = {
+  'forfettario.coefficienteRedditivitaDefault': SOLO_INFORMATIVO,
+  'bollo.importo': BOLLO_DA_IMPOSTAZIONI,
+  'bollo.sogliaBolloVirtuale': BOLLO_DA_IMPOSTAZIONI,
+  'codiciTributo.interessiRateazioneAcconto': SOLO_INFORMATIVO,
+  'codiciTributo.bolloFatture': SOLO_INFORMATIVO,
+  'cripto.metodoCosto': SOLO_INFORMATIVO,
+};
+
 function valoreFmt(v) {
   if (v === null || v === undefined) return '—';
+  if (Array.isArray(v) && v[0]?.campo) return v.map((d) => etichettaCampo(d.campo)).join(', ');
   if (typeof v === 'boolean') return v ? 'Sì' : 'No';
   return typeof v === 'number' ? v.toLocaleString('it-IT') : String(v);
 }
@@ -281,6 +302,8 @@ async function apriEstratto(fonte) {
             <span v-else class="badge badge-warn">⚠ da confermare</span>
           </div>
 
+          <div v-if="regole.daConfermare?.length && regole.banner" class="notifica notifica-warn">{{ regole.banner }}</div>
+
           <!-- Diff inline -->
           <div v-if="diff.length" class="diff-area">
             <p class="diff-titolo">Aggiornamento disponibile</p>
@@ -334,6 +357,7 @@ async function apriEstratto(fonte) {
               <div v-for="v in valoriSezione(sez.chiave)" :key="v.campo" class="valore-item">
                 <div class="valore-label">{{ etichettaCampo(`${sez.chiave}.${v.campo}`) }}</div>
                 <div class="valore-val">{{ valoreFmt(v.valore) }}</div>
+                <div v-if="CAMPI_INFORMATIVI[`${sez.chiave}.${v.campo}`]" class="valore-informativo">{{ CAMPI_INFORMATIVI[`${sez.chiave}.${v.campo}`] }}</div>
                 <div v-if="v.fonte" class="valore-fonte-row">
                   <a v-if="v.fonte.url" class="valore-fonte" :href="v.fonte.url" target="_blank" rel="noopener noreferrer" :title="v.fonte.citazione">{{ v.fonte.riferimento }}</a>
                   <span v-else class="valore-fonte" :title="v.fonte.citazione">{{ v.fonte.riferimento }}</span>
@@ -367,7 +391,7 @@ async function apriEstratto(fonte) {
             Alcune fonti sono cambiate. Se hai un'AI configurata, le proposte verificate compaiono sopra nella sezione "Aggiornamento disponibile" dopo il prossimo controllo.
           </div>
           <p class="mon-nota mon-nota-limite">
-            <strong>Nota:</strong> questo controllo rileva solo modifiche alle fonti già nel registro. Un nuovo atto normativo (es. una proroga appena uscita) non viene rilevato automaticamente — per quello usa la ricerca AI nella sezione dedicata.
+            <strong>Nota:</strong> questo controllo rileva solo modifiche alle fonti già nel registro. Un nuovo atto normativo (es. una proroga appena uscita) non viene rilevato automaticamente.
           </p>
         </div>
       </div>
@@ -548,6 +572,7 @@ async function apriEstratto(fonte) {
   border-right: 1px solid var(--line);
 }
 .valore-item:last-child { border-bottom: none; }
+.valore-informativo { font-size: var(--font-size-2xs); color: var(--muted); font-style: italic; }
 .valore-label { font-size: var(--font-size-xs); color: var(--muted); margin-bottom: 2px; }
 .valore-val { font-size: var(--font-size-md); font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
 .valore-fonte {

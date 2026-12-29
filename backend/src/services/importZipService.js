@@ -10,6 +10,7 @@ export const RADICE_RICEVUTA = {
   NotificaScarto: 'NS',
   RicevutaScarto: 'NS',
   NotificaMancataConsegna: 'MC',
+  RicevutaImpossibilitaRecapito: 'MC', // flusso tra privati: stesso esito della mancata consegna
   NotificaEsito: 'NE',
   NotificaEsitoCommittente: 'EC',
   NotificaDecorrenzaTermini: 'DT',

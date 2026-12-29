@@ -10,7 +10,7 @@ import { listVersamenti, aggiungiVersamento, eliminaVersamento, estraiVersamenti
 import { esportaReportCommercialistaCsv } from '../services/exportService.js';
 import { rilevaMappingColonne, intestazioniCsv, estraiMovimentiDaCsv, proponiAbbinamenti, confermaPagamento, confermaPagamentoBtc, confermaPagamentoValuta, eliminaPagamento, fattureAperte } from '../services/pagamentiFattureService.js';
 import { cambioPer, valuteSupportate } from '../services/cambiValutaService.js';
-import { prossimeScadenzeFiscali, scadenzeIntrastatAnno } from '../services/scadenzeFiscaliService.js';
+import { prossimeScadenzeFiscali, scadenzeIntrastatAnno, conArretrate } from '../services/scadenzeFiscaliService.js';
 import { stimaVersamenti, accantonamentoAnno } from '../services/stimaVersamentiService.js';
 import { prospettoDichiarazione } from '../services/prospettoDichiarazioneService.js';
 import { generaProspettoPdf } from '../services/prospettoDichiarazionePdfService.js';
@@ -24,7 +24,7 @@ import { leggiProposte, leggiEtichetteEsterne, arricchisciProposta, ricordaIndir
 import { prezzoChiusura3112, prezzoChiusuraGiorno, prezzoAlMomento, exchangeSupportati } from '../services/prezzoStoricoBtcService.js';
 import { daFare } from '../services/daFareService.js';
 import { perIniziare } from '../services/perIniziareService.js';
-import { scadenzeBollo } from '../services/bolloTrimestrale.js';
+import { scadenzeBollo, bolloConArretrato, segnaBolloPagato, annullaBolloPagato } from '../services/bolloTrimestrale.js';
 
 export const forfettarioRoutes = Router();
 
@@ -152,7 +152,7 @@ forfettarioRoutes.get('/scadenze-fiscali', async (req, res) => {
         (c) => c.attivo && c.tipo === 'azienda' && paesiUeSet.has((c.paese ?? 'IT').toUpperCase()) && (c.paese ?? 'IT').toUpperCase() !== 'IT'
       );
       if (config.fornitore.iscrittoVies && haClientiUe) {
-        risultato.scadenze = [...risultato.scadenze, ...scadenzeIntrastatAnno(anno)]
+        risultato.scadenze = [...risultato.scadenze, ...conArretrate(scadenzeIntrastatAnno, anno)]
           .sort((a, b) => a.data.localeCompare(b.data));
       }
     } catch { /* non bloccare se i clienti non si leggono */ }
@@ -285,16 +285,21 @@ forfettarioRoutes.get('/dichiarazione/pdf', async (req, res) => {
 // PDF F24 precompilato per una scadenza del piano versamenti stimati.
 // FP-023: stesura F24 sul modello ufficiale AdE.
 // :anno = anno fiscale, :indice = indice della scadenza nell'array (0 = giugno, 1 = novembre).
+// ?maggiorazione=1 = righe per chi paga nel periodo di differimento.
 forfettarioRoutes.get('/versamenti-stimati/:anno/f24/:indice/pdf', async (req, res) => {
   try {
     const anno   = Number(req.params.anno);
     const indice = Number(req.params.indice);
+    const { maggiorazione } = req.query;
+    if (maggiorazione !== undefined && maggiorazione !== '1') return res.status(400).json({ errore: 'Parametro maggiorazione non valido: ammesso solo 1.' });
     const config = await getConfig();
     const piano  = await stimaVersamenti(config, anno);
     const sc = piano.scadenze?.[indice];
     if (!sc) return res.status(404).json({ errore: `Nessuna scadenza all\'indice ${indice} per l\'anno ${anno}.` });
-    const pdf = await generaF24Pdf(sc, config, { provvisorie: piano.regole?.provvisorie, annoRegole: piano.regole?.anno });
-    const nomeFile = `F24-${anno}-scad${indice + 1}.pdf`;
+    if (maggiorazione && !(sc.righeConMaggiorazione && Math.abs(sc.totaleConMaggiorazione - sc.totale) >= 0.01)) return res.status(400).json({ errore: 'Questa scadenza non prevede maggiorazione.' });
+    const righe = maggiorazione ? sc.righeConMaggiorazione : sc.righe;
+    const pdf = await generaF24Pdf({ ...sc, righe }, config, { provvisorie: piano.regole?.provvisorie, annoRegole: piano.regole?.anno });
+    const nomeFile = `F24-${anno}-scad${indice + 1}${maggiorazione ? '-maggiorazione' : ''}.pdf`;
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${nomeFile}"`);
     res.send(pdf);
@@ -415,14 +420,33 @@ forfettarioRoutes.post('/f24/con-compensazione', async (req, res) => {
 forfettarioRoutes.get('/bollo/:anno', async (req, res) => {
   try {
     const anno = Number(req.params.anno);
-    res.json(await scadenzeBollo(anno));
+    res.json(await bolloConArretrato(anno));
   } catch (err) {
     res.status(500).json({ errore: err.message });
   }
 });
 
-// PDF F24 bollo per un trimestre specifico.
-// :anno = anno fiscale, :trim = numero trimestre (1-4).
+// Segna (o annulla) il versamento del bollo di un trimestre di origine.
+forfettarioRoutes.post('/bollo/:anno/trim/:trim/pagato', async (req, res) => {
+  try {
+    await segnaBolloPagato(Number(req.params.anno), Number(req.params.trim), req.body?.importo);
+    res.status(204).end();
+  } catch (err) {
+    res.status(err.status ?? 500).json({ errore: err.message });
+  }
+});
+
+forfettarioRoutes.delete('/bollo/:anno/trim/:trim/pagato', async (req, res) => {
+  try {
+    await annullaBolloPagato(Number(req.params.anno), Number(req.params.trim));
+    res.status(204).end();
+  } catch (err) {
+    res.status(err.status ?? 500).json({ errore: err.message });
+  }
+});
+
+// PDF F24 di quanto resta da versare a una scadenza.
+// :anno = anno fiscale, :trim = trimestre della scadenza (1-4).
 forfettarioRoutes.get('/bollo/:anno/trim/:trim/f24/pdf', async (req, res) => {
   try {
     const anno = Number(req.params.anno);
